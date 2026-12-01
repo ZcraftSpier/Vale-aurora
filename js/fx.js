@@ -1,0 +1,85 @@
+// Partículas, balões de fala e efeitos visuais; sons sintetizados (WebAudio).
+import { rng } from './util.js';
+
+export class FX {
+  constructor() { this.p = []; this.bolts = []; this.booms = []; }
+  add(o) { if (this.p.length < 1500) this.p.push(o); }
+  blood(x, y, color = '#a01818') {
+    for (let k = 0; k < 5; k++) this.add({ x, y, vx: rng.range(-1, 1), vy: rng.range(-1.6, -0.2), g: 0.12, life: 18, max: 18, c: color, s: 1.5 });
+  }
+  spark(x, y) { for (let k = 0; k < 6; k++) this.add({ x, y, vx: rng.range(-1.5, 1.5), vy: rng.range(-1.5, 0.5), g: 0.05, life: 10, max: 10, c: rng.chance(0.5) ? '#fff6b0' : '#ffd23f', s: 1 }); }
+  chips(x, y, c) { for (let k = 0; k < 2; k++) this.add({ x, y, vx: rng.range(-1, 1), vy: rng.range(-1.5, -0.5), g: 0.12, life: 14, max: 14, c, s: 1.5 }); }
+  smoke(x, y, big = false) { this.add({ x: x + rng.range(-3, 3), y, vx: rng.range(-0.15, 0.25), vy: -rng.range(0.2, 0.5), g: 0, life: 60, max: 60, c: big ? '#3a3a3a' : '#9a9a9a', s: big ? 4 : 2.5, smoke: true }); }
+  ember(x, y) { this.add({ x, y, vx: rng.range(-0.3, 0.3), vy: -rng.range(0.4, 1), g: 0, life: 30, max: 30, c: '#ffb02e', s: 1, glow: true }); }
+  bubble(u, text) { if (this.p.filter(p => p.u === u).length) return; this.add({ u, text, life: 50, max: 50 }); }
+  floatText(x, y, text, c = '#fff') { this.add({ x, y, vx: 0, vy: -0.4, g: 0, life: 50, max: 50, text, c }); }
+  breath(x1, y1, x2, y2) { for (let k = 0; k < 12; k++) { const t = k / 12; this.add({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t, vx: rng.range(-0.4, 0.4), vy: rng.range(-0.4, 0.4), g: 0, life: 20 + k, max: 30, c: rng.pick(['#ffe680', '#ffb02e', '#f07a1e']), s: 3, glow: true }); } }
+  lightning(x, y) {
+    const pts = [[x + rng.range(-30, 30), y - 400]];
+    for (let k = 1; k <= 10; k++) pts.push([x + rng.range(-14, 14) * (1 - k / 10), y - 400 + k * 40]);
+    pts[pts.length - 1] = [x, y];
+    this.bolts.push({ pts, life: 10 });
+  }
+  boom(x, y, r) { this.booms.push({ x, y, r, life: 30, max: 30 }); for (let k = 0; k < 40; k++) { const a = rng.next() * 6.28, s = rng.range(0.5, 3); this.add({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, g: 0.05, life: 40, max: 40, c: rng.pick(['#ffe680', '#ffb02e', '#e8541c', '#5a4a40']), s: rng.range(1.5, 3.5), glow: true }); } }
+  heal(x, y) { for (let k = 0; k < 8; k++) this.add({ x: x + rng.range(-8, 8), y: y - rng.range(0, 20), vx: 0, vy: -0.5, g: 0, life: 40, max: 40, c: rng.pick(['#fff6b0', '#9ef7a8', '#ffffff']), s: 1.5, glow: true }); }
+  update() {
+    for (const p of this.p) {
+      p.life--;
+      if (p.u) continue;
+      p.x += p.vx; p.y += p.vy; p.vy += p.g;
+      if (p.smoke) { p.s += 0.04; }
+    }
+    this.p = this.p.filter(p => p.life > 0 && (!p.u || !p.u.dead));
+    for (const b of this.bolts) b.life--;
+    this.bolts = this.bolts.filter(b => b.life > 0);
+    for (const b of this.booms) b.life--;
+    this.booms = this.booms.filter(b => b.life > 0);
+  }
+}
+
+// ---------------- Áudio ----------------
+export class Sfx {
+  constructor() { this.ctx = null; this.enabled = true; this.last = {}; this.vol = 0.35; }
+  unlock() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.master = this.ctx.createGain(); this.master.gain.value = this.vol; this.master.connect(this.ctx.destination); } catch (e) { this.enabled = false; }
+  }
+  noise(dur, freq, q = 1, gain = 0.4, type = 'bandpass') {
+    const c = this.ctx, n = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+    const src = c.createBufferSource(); src.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.value = gain;
+    src.connect(f); f.connect(g); g.connect(this.master); src.start();
+  }
+  tone(freq, dur, type = 'square', gain = 0.1, slide = 0) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = freq;
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), c.currentTime + dur);
+    g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    o.connect(g); g.connect(this.master); o.start(); o.stop(c.currentTime + dur);
+  }
+  play(name, volume = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const now = performance.now();
+    if (now - (this.last[name] || 0) < (name === 'chop' || name === 'hammer' ? 140 : 60)) return;
+    this.last[name] = now;
+    const v = volume;
+    switch (name) {
+      case 'chop': this.noise(0.08, 900, 2, 0.25 * v); break;
+      case 'hammer': this.tone(520, 0.06, 'square', 0.04 * v); this.noise(0.05, 2400, 3, 0.12 * v); break;
+      case 'clash': this.tone(1800 + Math.random() * 400, 0.12, 'triangle', 0.05 * v); this.noise(0.06, 4000, 4, 0.15 * v); break;
+      case 'hit': this.noise(0.1, 300, 1, 0.3 * v); break;
+      case 'thunder': this.noise(1.4, 120, 0.7, 0.9 * v, 'lowpass'); break;
+      case 'boom': this.noise(1.0, 90, 0.6, 1.0 * v, 'lowpass'); this.tone(80, 0.6, 'sawtooth', 0.15 * v, -50); break;
+      case 'fire': this.noise(0.3, 600, 0.5, 0.08 * v); break;
+      case 'magic': this.tone(660, 0.25, 'sine', 0.08 * v, 400); this.tone(990, 0.3, 'sine', 0.05 * v, 300); break;
+      case 'spawn': this.tone(440, 0.12, 'triangle', 0.08 * v, 220); break;
+      case 'click': this.tone(900, 0.04, 'square', 0.03 * v); break;
+      case 'horn': this.tone(196, 0.7, 'sawtooth', 0.06 * v, 20); this.tone(294, 0.7, 'sawtooth', 0.04 * v, 10); break;
+      case 'bell': this.tone(880, 1.0, 'sine', 0.08 * v); this.tone(1320, 0.8, 'sine', 0.03 * v); break;
+      case 'roar': this.noise(0.9, 220, 0.8, 0.6 * v); this.tone(110, 0.8, 'sawtooth', 0.08 * v, -40); break;
+    }
+  }
+}
