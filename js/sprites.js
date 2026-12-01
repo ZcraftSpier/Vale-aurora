@@ -14,7 +14,7 @@ function load(path) {
   spriteStats.requested++;
   e.img.onload = () => { e.ready = true; spriteStats.loaded++; loadedCount++; };
   e.img.onerror = () => { e.failed = true; };
-  e.img.src = BASE + path;
+  e.img.src = (window.__ASSETS && window.__ASSETS[path]) || BASE + path;
   return e;
 }
 export function preload(paths) {
