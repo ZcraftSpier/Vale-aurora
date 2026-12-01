@@ -21,6 +21,7 @@ export class FX {
     this.bolts.push({ pts, life: 10 });
   }
   boom(x, y, r) { this.booms.push({ x, y, r, life: 30, max: 30 }); for (let k = 0; k < 40; k++) { const a = rng.next() * 6.28, s = rng.range(0.5, 3); this.add({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, g: 0.05, life: 40, max: 40, c: rng.pick(['#ffe680', '#ffb02e', '#e8541c', '#5a4a40']), s: rng.range(1.5, 3.5), glow: true }); } }
+  arrow(x1, y1, x2, y2) { this.add({ x: x1, y: y1, vx: (x2 - x1) / 4, vy: (y2 - y1) / 4, g: 0, life: 4, max: 4, c: '#e8d8b0', s: 2, arrow: true }); }
   heal(x, y) { for (let k = 0; k < 8; k++) this.add({ x: x + rng.range(-8, 8), y: y - rng.range(0, 20), vx: 0, vy: -0.5, g: 0, life: 40, max: 40, c: rng.pick(['#fff6b0', '#9ef7a8', '#ffffff']), s: 1.5, glow: true }); }
   update() {
     for (const p of this.p) {

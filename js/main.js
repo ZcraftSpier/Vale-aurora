@@ -1,12 +1,15 @@
-// Inicialização e loop principal.
+// Inicialização, fluxo (planeta -> escolha do local -> colônia) e loop principal.
 import { Game, clearTimers } from './game.js';
 import { Renderer } from './render.js';
 import { UI } from './ui.js';
 import { Input } from './input.js';
 import { preload, preloadList } from './sprites.js';
-import { saveGame, loadGame, saveMeta } from './save.js';
-import { coolLava } from './powers.js';
+import { saveGame, loadGame, saveMeta, saveSite, loadSite, deserializeLocal } from './save.js';
+import { coolLava, POWERS } from './powers.js';
+import { WorldSim } from './worldsim.js';
+import { GlobeUI } from './globeui.js';
 import { TILE, TICKS_PER_SEC } from './config.js';
+import { reseed, resetPlaces, clamp } from './util.js';
 
 const $ = s => document.querySelector(s);
 
@@ -19,15 +22,17 @@ class App {
     this.mmT = 0; this.hudT = 0; this.panelT = 0;
     this.lastSaveDay = 0;
     this.shake = 0;
+    this.mode = 'local';
     this.game = new Game();
     this.renderer = new Renderer($('#game'), this.game);
     this.ui = new UI(this);
     this.input = new Input(this);
+    this.globeUI = null;
     window.addEventListener('resize', () => this.renderer.resize());
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.running) this.save(true); });
-    window.addEventListener('pagehide', () => { if (this.running) this.save(true); });
-    try { if (localStorage.getItem('va-sound') === '0') this.game.sfx.enabled = false; } catch (_) {}
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && this.game.world) this.save(true); });
+    window.addEventListener('pagehide', () => { if (this.running && this.game.world) this.save(true); });
   }
+  get ws() { return this.game.ws; }
 
   async boot() {
     const list = preloadList();
@@ -37,14 +42,14 @@ class App {
     this.ui.paintIcons();
     $('#start-buttons').classList.remove('hidden');
     const meta = saveMeta();
-    if (meta) { $('#btn-continue').classList.remove('hidden'); $('#btn-continue').textContent = `Continuar (${meta.date})`; }
+    if (meta) { $('#btn-continue').classList.remove('hidden'); $('#btn-continue').textContent = `Continuar${meta.name ? ' — ' + meta.name : ''} (${meta.date})`; }
     $('#btn-continue').onclick = () => this.load();
     $('#btn-new').onclick = () => { $('#start-buttons').classList.add('hidden'); $('#newworld').classList.remove('hidden'); };
     $('#btn-create').onclick = () => {
       const [w, h] = $('#nw-size').value.split('x').map(Number);
       const seedTxt = $('#nw-seed').value.trim();
-      const seed = seedTxt ? (parseInt(seedTxt, 10) || [...seedTxt].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)) : (Math.random() * 1e9) | 0;
-      this.newGame({ w, h, seed, kingdoms: +$('#nw-kingdoms').value });
+      const seed = seedTxt ? (parseInt(seedTxt, 10) || [...seedTxt].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)) >>> 0 : (Math.random() * 1e9) | 0;
+      this.newPlanet({ w, h, seed, factions: +$('#nw-kingdoms').value });
     };
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     requestAnimationFrame(t => this.frame(t));
@@ -63,6 +68,7 @@ class App {
     this.ui.attachGame(g);
     try { if (localStorage.getItem('va-sound') === '0') g.sfx.enabled = false; } catch (_) {}
     g.on('sound', ({ name, x, y }) => {
+      if (this.mode !== 'local') return;
       if (x === undefined) { g.sfx.play(name); return; }
       const c = this.renderer.cam;
       const d = Math.hypot(x - c.x, y - c.y) * c.z / this.renderer.dpr;
@@ -71,6 +77,8 @@ class App {
     });
     g.on('shake', a => { this.shake = a; });
     g.on('season', () => { this.minimapDirty = true; });
+    g.on('colonyFell', () => setTimeout(() => this.colonyFell(), 1500));
+    if (!this.globeUI) this.globeUI = new GlobeUI(this);
     this.renderer.resize();
     this.ui.closePanel();
     this.ui.updateHud();
@@ -79,27 +87,113 @@ class App {
     $('#start').classList.add('hidden');
   }
 
-  newGame(opts) {
+  // 1) gera o planeta e pede para escolher onde nascer
+  newPlanet(opts) {
     clearTimers();
-    const g = new Game();
-    $('#btn-create').textContent = 'Gerando...';
+    $('#btn-create').textContent = 'Gerando planeta...';
     setTimeout(() => {
-      g.newWorld(opts);
+      reseed(opts.seed ^ 0x9e3779b9);
+      resetPlaces();
+      const g = new Game();
+      g.ws = new WorldSim(opts.seed);
+      g.ws.g = g;
+      this.planetOpts = opts;
       this.attach(g);
-      // câmera no primeiro reino
-      const k = [...g.kingdoms.values()][0];
-      const c = this.renderer.cam;
-      if (k) { c.x = k.capital.x * TILE; c.y = k.capital.y * TILE; c.z = 1.6 * this.renderer.dpr; }
-      else { c.x = g.world.w * TILE / 2; c.y = g.world.h * TILE / 2; c.z = 1 * this.renderer.dpr; }
-      this.renderer.clampCam();
+      this.globeUI.choose = { race: 'human' };
+      // começa olhando um bom lugar
+      const P = g.ws.planet;
+      let start = 0; for (let i = 0; i < P.count; i++) if (P.biome[i] === 'temperate' || P.biome[i] === 'grassland') { start = i; break; }
+      this.globeUI.focusTile(start); this.globeUI.sel = -1;
+      this.setMode('globe');
       $('#btn-create').textContent = 'Criar mundo';
-      this.lastSaveDay = 0;
       this.ui.setSpeed(1);
-      if (!localStorage.getItem('va-helped')) { try { localStorage.setItem('va-helped', '1'); } catch (_) {} this.ui.openHelp(); }
     }, 30);
+  }
+  // 2) funda a civilização observada
+  foundColony(tile, race) {
+    const g = this.game, ws = g.ws, o = this.planetOpts || { w: 120, h: 90, factions: 5 };
+    this.ui.closePanel();
+    ws.factions.size === 0 && g.log('Um novo mundo desperta. Que a história comece!', 'kingdom');
+    const k = g.newColony({ ws, tile, race, w: o.w, h: o.h, pop: 10 });
+    if ([...ws.factions.values()].filter(f => !f.local).length === 0) ws.populate(tile, o.factions ?? 5);
+    this.globeUI.choose = null;
+    this.renderer.setGame(g);
+    this.renderer.resize();
+    this.centerCamera(k);
+    this.lastSaveDay = g.day;
+    this.setMode('local');
+    if (!localStorage.getItem('va-helped')) { try { localStorage.setItem('va-helped', '1'); } catch (_) {} this.ui.openHelp(); }
+  }
+  centerCamera(k) {
+    const c = this.renderer.cam, g = this.game;
+    if (k && k.capital) { c.x = k.capital.x * TILE; c.y = k.capital.y * TILE; } else { c.x = g.world.w * TILE / 2; c.y = g.world.h * TILE / 2; }
+    c.z = 1.6 * this.renderer.dpr;
+    this.renderer.clampCam();
+  }
+  setMode(m) {
+    if (m === 'local' && !this.game.world) return;
+    this.mode = m;
+    document.body.classList.toggle('globe-mode', m === 'globe');
+    this.ui.closePanel(); this.ui.closeDrawer();
+    if (m === 'globe') { this.ui.selectPower(POWERS[0]); if (this.ws.local && this.globeUI.sel < 0) this.globeUI.focusTile(this.ws.local.tile); this.globeUI.view.dirty = true; }
+    this.ui.syncToolbar();
+  }
+  showTile(tile) { this.setMode('globe'); this.globeUI.focusTile(tile); this.ui.openPanel('globe', tile); }
+
+  // troca a civilização observada
+  async observe(f) {
+    const g = this.game, ws = g.ws;
+    if (!f || f.dead || f.local || f.kind !== 'kingdom') return;
+    this.ui.toast(`Viajando para ${f.name}...`);
+    const old = ws.local;
+    const k = g.kingdoms.get(g.colonyKid);
+    if (old && !old.dead && g.world) {
+      ws.syncLocal();
+      if (k) old.stock = { ...k.stock };
+      try { await saveSite(old.id, g); } catch (e) { console.error(e); }
+    }
+    // o que estava em trânsito no mapa vira viagem abstrata
+    for (const gr of ws.groups) {
+      if (gr.kind === 'out' && gr.left.length) ws.travel({ kind: 'expedition', mission: gr.mission, from: gr.fid, to: gr.target >= 0 ? gr.target : undefined, toTile: gr.target < 0 ? gr.targetTile : undefined, units: gr.left, goods: gr.goods });
+      if (gr.kind === 'raid') { const rf = ws.factions.get(gr.fid); if (rf) rf.soldiers += gr.units.length; }
+    }
+    ws.groups = [];
+    if (old) old.local = false;
+    const ng = new Game();
+    ng.tick = g.tick; ng.lastDay = g.lastDay; ng.lastSeason = g.lastSeason; ng.weather = g.weather; ng.stats = g.stats; ng.chronicle = g.chronicle;
+    ng.ws = ws; ws.g = ng;
+    let snap = null;
+    try { snap = await loadSite(f.id); } catch (e) { snap = null; }
+    if (snap) {
+      deserializeLocal(snap, ng);
+      f.local = true; ws.localFid = f.id;
+    } else {
+      const kk = ng.newColony({ ws, tile: f.tile, race: f.race, faction: f, pop: clamp(Math.round(f.pop / 5), 6, 14) });
+      kk.stock = f.stock || { food: 50 + Math.round(f.wealth * 0.1), wood: 60, stone: 40, iron: Math.round(f.wealth / 40), gold: Math.round(f.wealth / 80) };
+      // reconstrói uma vila do tamanho do povo
+      for (let n = 0; n < Math.min(6, Math.floor(f.pop / 12)); n++) { const b = kk.place(ng, n % 3 === 0 ? 'farm' : 'house', kk.capital, true); }
+      kk.updateTerritory(ng);
+    }
+    this.attach(ng);
+    ng.log(`Agora observamos ${f.name}`, 'kingdom');
+    this.centerCamera(ng.kingdoms.get(ng.colonyKid));
+    this.setMode('local');
+  }
+  colonyFell() {
+    const ws = this.ws;
+    const alive = [...ws.factions.values()].filter(f => !f.dead && f.kind === 'kingdom' && !f.local);
+    this.ui.openModal(`<h2>Sua civilização caiu</h2>
+      <p>${alive.length ? 'A história continua em outras partes do mundo. Escolha outro povo para observar no globo.' : 'Não restou nenhum povo. Escolha um lugar para recomeçar.'}</p>
+      <div class="btns"><button class="btn primary" id="fell-ok">Abrir o globo</button></div>`);
+    $('#fell-ok').onclick = () => {
+      this.ui.closeModal();
+      if (!alive.length) this.globeUI.choose = { race: 'human' };
+      this.setMode('globe');
+    };
   }
 
   async save(silent = false) {
+    if (!this.game.world || !this.game.ws) return;
     try { await saveGame(this.game); if (!silent) this.ui.toast('Mundo salvo'); }
     catch (e) { console.error(e); if (!silent) this.ui.toast('Não foi possível salvar: ' + e.message); }
   }
@@ -108,17 +202,15 @@ class App {
       const g = await loadGame();
       if (!g) { this.ui.toast('Nenhum save encontrado'); return; }
       this.attach(g);
-      const k = [...g.kingdoms.values()].find(k => !k.dead && k.capital);
-      const c = this.renderer.cam;
-      if (k) { c.x = k.capital.x * TILE; c.y = k.capital.y * TILE; } else { c.x = g.world.w * TILE / 2; c.y = g.world.h * TILE / 2; }
-      c.z = 2 * this.renderer.dpr;
-      this.renderer.clampCam();
+      this.centerCamera(g.kingdoms.get(g.colonyKid));
       this.lastSaveDay = g.day;
+      this.setMode('local');
       this.ui.toast('Mundo carregado');
-    } catch (e) { console.error(e); this.ui.toast('Save corrompido: ' + e.message); }
+    } catch (e) { console.error(e); this.ui.toast('Não foi possível carregar: ' + e.message); this.showStart(true); }
   }
 
   focus(x, y) {
+    if (this.mode !== 'local') this.setMode('local');
     const c = this.renderer.cam;
     this.focusAnim = { x, y, t: 0, sx: c.x, sy: c.y };
     if (c.z < 1.8 * this.renderer.dpr) this.focusAnim.z = 2.4 * this.renderer.dpr;
@@ -131,37 +223,42 @@ class App {
     this.last = t;
     if (this.running) {
       const g = this.game;
-      // simulação com passo fixo
-      this.acc += dt * this.speed;
-      const stepMs = 1000 / TICKS_PER_SEC;
-      let n = 0;
-      const maxSteps = this.speed >= 10 ? 14 : 8;
-      while (this.acc >= stepMs && n < maxSteps) { g.step(); this.acc -= stepMs; n++; if (g.tick % 100 === 0) coolLava(g); }
-      if (n >= maxSteps) this.acc = 0;
-      // autosave a cada 2 dias
-      if (g.day - this.lastSaveDay >= 2) { this.lastSaveDay = g.day; this.save(true); }
-      this.input.update(dt);
-      // câmera
-      const c = this.renderer.cam;
-      if (this.focusAnim) {
-        const f = this.focusAnim; f.t = Math.min(1, f.t + dt / 450);
-        const e = 1 - (1 - f.t) ** 3;
-        c.x = f.sx + (f.x - f.sx) * e; c.y = f.sy + (f.y - f.sy) * e;
-        if (f.z) c.z = f.sz + (f.z - f.sz) * e;
-        if (f.t >= 1) this.focusAnim = null;
-        this.renderer.clampCam();
-      } else if (this.ui.follow && !this.ui.follow.dead) {
-        c.x += (this.ui.follow.x - c.x) * 0.15; c.y += (this.ui.follow.y - 10 - c.y) * 0.15;
-        this.minimapDirty = true;
+      if (g.world) {
+        this.acc += dt * this.speed;
+        const stepMs = 1000 / TICKS_PER_SEC;
+        let n = 0;
+        const maxSteps = this.speed >= 10 ? 14 : 8;
+        while (this.acc >= stepMs && n < maxSteps) { g.step(); this.acc -= stepMs; n++; if (g.tick % 100 === 0) coolLava(g); }
+        if (n >= maxSteps) this.acc = 0;
+        if (g.day - this.lastSaveDay >= 2) { this.lastSaveDay = g.day; this.save(true); }
       }
-      let sx = 0, sy = 0;
-      if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= 0.9; if (this.shake < 0.5) this.shake = 0; c.x += sx; c.y += sy; }
-      this.renderer.draw(dt);
-      if (sx || sy) { c.x -= sx; c.y -= sy; }
-      this.hudT += dt; this.panelT += dt; this.mmT += dt;
+      if (this.mode === 'globe') {
+        this.globeUI.draw(dt, t);
+      } else {
+        this.input.update(dt);
+        const c = this.renderer.cam;
+        if (this.focusAnim) {
+          const f = this.focusAnim; f.t = Math.min(1, f.t + dt / 450);
+          const e = 1 - (1 - f.t) ** 3;
+          c.x = f.sx + (f.x - f.sx) * e; c.y = f.sy + (f.y - f.sy) * e;
+          if (f.z) c.z = f.sz + (f.z - f.sz) * e;
+          if (f.t >= 1) this.focusAnim = null;
+          this.renderer.clampCam();
+        } else if (this.ui.follow && !this.ui.follow.dead) {
+          c.x += (this.ui.follow.x - c.x) * 0.15; c.y += (this.ui.follow.y - 10 - c.y) * 0.15;
+          this.minimapDirty = true;
+        }
+        let sx = 0, sy = 0;
+        if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= 0.9; if (this.shake < 0.5) this.shake = 0; c.x += sx; c.y += sy; }
+        this.renderer.draw(dt);
+        if (sx || sy) { c.x -= sx; c.y -= sy; }
+        this.mmT += dt;
+        if (!$('#minimap').classList.contains('hidden') && (this.mmT > 1500 || (this.minimapDirty && this.mmT > 120))) { this.mmT = 0; this.minimapDirty = false; this.renderer.drawMinimap($('#minimap')); }
+      }
+      this.hudT += dt; this.panelT += dt;
       if (this.hudT > 250) { this.hudT = 0; this.ui.updateHud(); }
-      if (this.panelT > 600 && this.ui.view && this.ui.view.kind !== 'chronicle' && this.ui.view.kind !== 'tile') { this.panelT = 0; this.ui.render(); }
-      if (!$('#minimap').classList.contains('hidden') && (this.mmT > 1500 || (this.minimapDirty && this.mmT > 120))) { this.mmT = 0; this.minimapDirty = false; this.renderer.drawMinimap($('#minimap')); }
+      if (this.panelT > 700 && this.ui.view && !['chronicle', 'tile', 'globe'].includes(this.ui.view.kind)) { this.panelT = 0; this.ui.render(); }
+      if (this.panelT > 1500 && this.ui.view && this.ui.view.kind === 'globe' && !this.globeUI.choose) { this.panelT = 0; this.ui.render(); }
     }
     requestAnimationFrame(tt => this.frame(tt));
   }

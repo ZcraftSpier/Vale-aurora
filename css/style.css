@@ -166,3 +166,4 @@ h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spac
 .stock .px-ico { width: 22px; height: 22px; }
 #btn-new .px-ico { width: 22px; height: 22px; }
 .start-card h1 { font-family: 'Pixelify Sans', Georgia, serif; }
+.globe-mode #minimap, .globe-mode #power-chip { display: none !important; }

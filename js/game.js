@@ -60,6 +60,24 @@ export class Game {
   dateShort() { return `A${this.year} ${SEASONS[this.seasonIdx].slice(0, 3)} D${this.day % DAYS_PER_SEASON + 1}`; }
 
   // ---------- criação ----------
+  // gera o mapa local para um tile do planeta e funda (ou recria) a civilização observada
+  newColony({ ws, tile, race, w = 120, h = 90, faction = null, pop = 8 }) {
+    this.ws = ws; ws.g = this;
+    const seed = (ws.seed * 7919 + tile * 104729) >>> 0;
+    this.seed = seed;
+    this.world = new World(w, h, seed);
+    this.world.generate(ws.planet.climate(tile));
+    const spot = this.findSettleSpot(0) || { x: w >> 1, y: h >> 1 };
+    const k = this.foundKingdom(race, spot.x, spot.y, pop);
+    this.colonyKid = k.id;
+    if (faction) { k.name = faction.name; k.color = faction.color; faction.local = true; ws.localFid = faction.id; if (faction.stock) k.stock = faction.stock; }
+    else {
+      const f = ws.createFaction({ kind: 'kingdom', race, tile, pop, local: true, name: k.name, color: k.color, founded: this.day });
+      ws.localFid = f.id;
+    }
+    this.populateAnimals(1);
+    return k;
+  }
   newWorld({ w = 144, h = 108, seed = 12345, kingdoms = 4, animals = 1 }) {
     reseed(seed ^ 0x9e3779b9);
     this.seed = seed;
@@ -200,6 +218,8 @@ export class Game {
     if (self.race === 'zombie') return o.isPerson && o.race !== 'zombie';
     if (o.race === 'zombie') return self.isPerson;
     if (o.species === 'dragon') return self.isPerson;
+    if (self.raider) return o.isPerson && !o.raider && o.kingdom === this.colonyKid;
+    if (o.raider) return self.isPerson && !self.raider && self.kingdom === this.colonyKid;
     if (self.faction === 'bandit') return o.isPerson && o.faction !== 'bandit';
     if (o.faction === 'bandit') return self.isPerson;
     if (self.isPerson && o.isPerson) {
@@ -251,12 +271,85 @@ export class Game {
     const w = this.world, x = i % w.w, y = (i / w.w) | 0;
     return (x > 0 && isWater(w.tiles[i - 1])) || (x < w.w - 1 && isWater(w.tiles[i + 1])) || (y > 0 && isWater(w.tiles[i - w.w])) || (y < w.h - 1 && isWater(w.tiles[i + w.w]));
   }
+  edgeTile(angle) {
+    const w = this.world, k = this.kingdoms.get(this.colonyKid);
+    const c = k && k.capital ? k.capital : { x: w.w >> 1, y: w.h >> 1 };
+    const dx = Math.sin(angle), dy = -Math.cos(angle);
+    let x = c.x, y = c.y, lx = c.x, ly = c.y;
+    while (w.inb(Math.round(x), Math.round(y))) { lx = Math.round(x); ly = Math.round(y); x += dx; y += dy; }
+    const reg = w.region[w.idx(c.x, Math.min(w.h - 1, c.y + 2))];
+    return w.findNear(lx, ly, 14, i => w.passable(i) && !isWater(w.tiles[i]) && (reg < 0 || w.region[i] === reg));
+  }
+  edgeSpawn(angle, spread = 2) {
+    const w = this.world;
+    const i = this.edgeTile(angle + rng.range(-0.12, 0.12) * spread);
+    if (i < 0) return null;
+    return { x: (i % w.w) * TILE + HT, y: ((i / w.w) | 0) * TILE + FT };
+  }
+  nearestColonist(u, r) {
+    let best = null, bd = Infinity;
+    for (const o of this.queryUnits(u.x, u.y, r)) {
+      if (o.dead || !o.isPerson || o.inside || o.kingdom !== this.colonyKid) continue;
+      const d = (o.x - u.x) ** 2 + (o.y - u.y) ** 2;
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+  colonyBuilding(u) {
+    const k = this.kingdoms.get(this.colonyKid);
+    if (!k) return null;
+    let best = null, bd = Infinity;
+    for (const id of k.buildingIds) {
+      const b = this.buildings.get(id);
+      if (!b || b.destroyed || b.def.field) continue;
+      const d = (b.x * TILE - u.x) ** 2 + (b.y * TILE - u.y) ** 2 - (b.type === 'hall' ? 4e5 : 0) - (b.type === 'storage' ? 2e5 : 0);
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
+  // alarme: os adultos corajosos pegam em armas, os demais se abrigam
+  raidAlarm(raiders) {
+    const k = this.kingdoms.get(this.colonyKid);
+    if (!k) return;
+    for (const u of k.members) {
+      if (u.groupId || u.inside && u.job?.type === 'sleep' && !u.has('corajoso')) continue;
+      if (u.isChild || u.has('covarde')) { if (u.home >= 0) { const b = this.buildings.get(u.home); if (b) { u.job = null; u.setJob({ type: 'flee', fx: raiders[0].x, fy: raiders[0].y }, 'Abrigando-se'); } } continue; }
+      if (u.role === 'soldier' || u.role === 'king' || u.hp > u.maxHp * 0.6) {
+        const t = rng.pick(raiders);
+        u.job = null; u.setJob({ type: 'fight', target: t.id, persist: true }, `Defendendo o lar contra ${t.name}`);
+        if (!u.gear && k.stock.iron > 0 && rng.chance(0.5)) u.gear = { weapon: rng.pick(['ax01', 'mc01']), wv: 1 };
+      }
+    }
+  }
+  // torres e o salão disparam flechas em inimigos próximos
+  towersFire() {
+    const k = this.kingdoms.get(this.colonyKid);
+    if (!k) return;
+    for (const id of k.buildingIds) {
+      const b = this.buildings.get(id);
+      if (!b || !b.done || (b.type !== 'tower' && b.type !== 'hall' && b.type !== 'barracks')) continue;
+      const range = (b.type === 'tower' ? 8 : 5) * TILE;
+      const bx = (b.x + b.w / 2) * TILE, by = b.y * TILE + (b.type === 'tower' ? 4 : 16);
+      let best = null, bd = Infinity;
+      for (const o of this.queryUnits(bx, by + b.h * TILE / 2, range)) {
+        if (o.dead || o.inside) continue;
+        const hostile = o.raider || o.faction === 'bandit' || o.race === 'zombie' || o.species === 'dragon' || ((o.species === 'wolf' || o.species === 'bear') && o.job?.type === 'fight' && this.unitById(o.job.target)?.kingdom === k.id);
+        if (!hostile) continue;
+        const d = (o.x - bx) ** 2 + (o.y - by) ** 2;
+        if (d < bd) { bd = d; best = o; }
+      }
+      if (!best) continue;
+      this.fx.arrow(bx, by, best.x, best.y - 14);
+      const o = best;
+      setTimeoutTick(this, 4, () => { if (!o.dead) o.damage(this, b.type === 'tower' ? 7 : 4, null, 'flecha'); });
+    }
+  }
   markUnreachable(u, i) { (u.unreach ||= new Map()).set(i, this.tick + 2000); }
   unreachable(u, i) { if (!u.unreach) return false; const t = u.unreach.get(i); if (t === undefined) return false; if (t < this.tick) { u.unreach.delete(i); return false; } return true; }
 
   // ---------- registro ----------
-  log(text, type = 'info', pos = null, unitId = 0) {
-    const e = { day: this.day, date: this.dateShort(), text, type, pos, unitId };
+  log(text, type = 'info', pos = null, unitId = 0, extra = null) {
+    const e = { day: this.day, date: this.dateShort(), text, type, pos, unitId, tile: extra ? extra.tile : undefined };
     this.chronicle.unshift(e);
     if (this.chronicle.length > 400) this.chronicle.pop();
     this.emit('log', e);
@@ -277,12 +370,14 @@ export class Game {
     if (this.tick % 20 === 0) this.cleanupDead();
     for (const k of this.kingdoms.values()) if (!k.dead && (this.tick + k.id * 7) % 20 === 0) k.update(this);
     if (this.tick % 5 === 0) this.updateFires();
+    if (this.tick % 18 === 0 && this.colonyKid) this.towersFire();
     if (this.tick % 20 === 0) this.updateNature();
     if (this.tick % 100 === 0) this.recountHomes();
     if (w.regionsDirty && this.tick % 30 === 0) w.computeRegions();
     if (this.day !== this.lastDay) { this.lastDay = this.day; this.daily(); }
     if (this.seasonIdx !== this.lastSeason) { this.lastSeason = this.seasonIdx; w.markAllDirty(); this.log(`Começa a estação: ${SEASONS[this.seasonIdx]}`, 'season'); this.emit('season'); }
     this.updateWeather();
+    if (this.ws) this.ws.tick(this);
     runTimers(this);
     this.fx.update();
   }
@@ -294,7 +389,7 @@ export class Game {
       if (!u.dead) { keep.push(u); continue; }
       const limit = u.isPerson ? 500 : 700;
       if (u.deadT < limit && !u.butchered) { keep.push(u); continue; }
-      if (u.isPerson && u.kingdom >= 0 && u.race !== 'zombie') {
+      if (u.isPerson && u.kingdom >= 0 && u.race !== 'zombie' && !u.left) {
         const i = w.findNear(u.tx(), u.ty(), 2, j => w.obj[j] === O.NONE && w.bld[j] < 0 && w.passable(j) && !isWater(w.tiles[j]) && w.tiles[j] !== T.FARM && w.tiles[j] !== T.ROAD);
         if (i >= 0 && w.owner[i] >= 0) w.setObj(i % w.w, (i / w.w) | 0, O.GRAVE);
       }
@@ -462,6 +557,7 @@ export class Game {
     this.wanderersFound();
     this.animalPopulation();
     this.storyteller();
+    if (this.ws) this.ws.daily(this);
     this.emit('daily');
   }
   birth(mother) {
@@ -540,7 +636,7 @@ export class Game {
     if (u.isPerson) {
       this.sound('hit', u.x, u.y);
       const k = this.kingdoms.get(u.kingdom);
-      const causes = { combate: killer ? `morto(a) por ${killer.fullName}` : 'morto(a) em combate', fome: 'morreu de fome', 'doença': 'morreu de doença', fogo: 'morreu queimado(a)', raio: 'atingido(a) por um raio', velhice: 'morreu de velhice', meteoro: 'esmagado(a) por um meteoro', lava: 'derretido(a) na lava', divino: 'fulminado(a) pelos deuses', afogado: 'afogou-se' };
+      const causes = { flecha: 'abatido(a) por flechas', combate: killer ? `morto(a) por ${killer.fullName}` : 'morto(a) em combate', fome: 'morreu de fome', 'doença': 'morreu de doença', fogo: 'morreu queimado(a)', raio: 'atingido(a) por um raio', velhice: 'morreu de velhice', meteoro: 'esmagado(a) por um meteoro', lava: 'derretido(a) na lava', divino: 'fulminado(a) pelos deuses', afogado: 'afogou-se' };
       const important = u.role === 'king' || cause === 'velhice' || cause === 'fome' || !killer || (killer && killer.isPerson && killer.kingdom >= 0 && killer.kingdom === u.kingdom);
       if (u.race !== 'zombie' && (important || rng.chance(0.4))) this.log(`${u.fullName}${k ? ` (${k.name})` : ''} ${causes[cause] || 'morreu'}, aos ${Math.floor(u.age)} anos`, u.role === 'king' ? 'royal' : 'death', { x: u.x, y: u.y }, u.id);
       // luto
@@ -564,6 +660,7 @@ export class Game {
         });
       }
     }
+    if (u.wf && this.ws) { const f = this.ws.factions.get(u.wf); if (f && !f.local) f.pop = Math.max(0, f.pop - 1); if (f && killer && killer.kingdom === this.colonyKid && u.faction === 'trader') { this.ws.addRel(f, this.ws.local, -15); } }
     if (u.species === 'dragon') this.log('O dragão foi abatido!', 'war', { x: u.x, y: u.y });
   }
 
@@ -614,6 +711,7 @@ export class Game {
   fallKingdom(k, conqueror) {
     if (k.dead) return;
     k.dead = true;
+    if (this.ws && k.id === this.colonyKid) { const lf = this.ws.local; if (lf) { lf.dead = true; lf.pop = 0; } this.emit('colonyFell', k); }
     for (const other of this.kingdoms.values()) { other.wars.delete(k.id); if (other.warTarget?.k === k.id) other.warTarget = null; }
     for (const id of [...k.buildingIds]) { const b = this.buildings.get(id); if (b) { if (conqueror) { b.kingdom = conqueror.id; conqueror.buildingIds.add(id); b.dirty(this); } else b.destroy(this); } }
     for (const u of this.units) if (!u.dead && u.kingdom === k.id) { u.kingdom = conqueror ? conqueror.id : -1; if (u.role === 'king') u.role = 'worker'; }
@@ -629,7 +727,13 @@ export class Game {
     const leader = rebels.sort((a, b) => b.skills.social - a.skills.social)[0];
     if (!leader) return;
     k.lowMoodDays = 0;
-    if (k.towns.length >= 2) {
+    if (k.towns.length >= 2 && this.ws && k.id === this.colonyKid) {
+      const town = k.towns[k.towns.length - 1];
+      const rebels = k.members.filter(u => !u.isChild && u.role !== 'king' && Math.hypot(u.x / TILE - town.x, u.y / TILE - town.y) < town.r + 3).slice(0, 10);
+      if (!rebels.includes(leader)) rebels.push(leader);
+      this.log(`REBELIÃO! ${leader.fullName} lidera ${rebels.length} rebeldes para fora do reino`, 'war', { x: leader.x, y: leader.y }, leader.id);
+      this.ws.sendOut(this, 'rebels', { id: -1, tile: this.ws.local.tile, name: 'exílio' }, rebels, {});
+    } else if (k.towns.length >= 2) {
       const town = k.towns[k.towns.length - 1];
       const nk = new Kingdom({ race: k.race, color: newKingdomColor(this), name: makeKingdomName(k.race, town.name), founded: this.day });
       nk._g = this;
@@ -662,6 +766,7 @@ export class Game {
       const ok = w.owner[i];
       if (ok >= 0) { const k = this.kingdoms.get(ok); if (k && !k.dead && (k.race === u.race || rng.chance(0.3))) { u.kingdom = k.id; this.log(`${u.fullName} juntou-se a ${k.name}`, 'info', { x: u.x, y: u.y }, u.id); continue; } }
       const group = wand.filter(o => o.race === u.race && !used.has(o) && Math.hypot(o.x - u.x, o.y - u.y) < 10 * TILE);
+      if (this.ws) { const ck = this.kingdoms.get(this.colonyKid); if (ck && !ck.dead && rng.chance(0.5)) { u.kingdom = ck.id; this.log(`${u.fullName} juntou-se a ${ck.name}`, 'info', { x: u.x, y: u.y }, u.id); } continue; }
       if (group.length >= 2 || rng.chance(0.3)) {
         const tx = u.tx(), ty = u.ty();
         if (w.isBuildableArea(tx - 2, ty - 2, 4, 3, 1)) {
@@ -690,11 +795,11 @@ export class Game {
     if (this.day < 2) return;
     const ks = [...this.kingdoms.values()].filter(k => !k.dead && k.capital);
     // mundo esvaziando: chegam colonos de terras distantes
-    if (ks.length < 2 && rng.chance(0.5)) {
+    if (!this.ws && ks.length < 2 && rng.chance(0.5)) {
       const spot = this.findSettleSpot(20);
       if (spot) { const race = rng.pick(['human', 'elf', 'orc']); const k = this.foundKingdom(race, spot.x, spot.y, 6); this.log(`Colonos de terras distantes fundaram o ${k.name}`, 'kingdom', { x: spot.x * TILE, y: spot.y * TILE }); return; }
     }
-    if (!ks.length || !rng.chance(0.4)) return;
+    if (!ks.length || !rng.chance(this.ws ? 0.28 : 0.4)) return;
     const k = rng.pick(ks);
     const town = rng.pick(k.towns);
     const w = this.world;
@@ -709,16 +814,16 @@ export class Game {
       }
       return null;
     };
-    if (r < 0.12 && this.day > 4) {
+    if (r < 0.12 && this.day > 4 && !this.ws) {
       const p = edge(22);
       if (!p) return;
       const n = Math.min(6, rng.int(2, 3 + Math.floor(this.day / 15)));
       for (let i = 0; i < n; i++) { const b = this.spawnPerson('bandit', p.x + rng.int(-32, 32), p.y + rng.int(-32, 32), { kingdom: -1, faction: 'bandit', age: rng.int(18, 40) }); b.skills.combate = rng.int(2, 6); }
       this.log(`Um bando de ${n} bandidos se aproxima de ${town.name}!`, 'war', p);
-    } else if (r < 0.36) {
+    } else if (r < 0.26) {
       const p = edge(16);
       if (!p) return;
-      for (let i = 0; i < rng.int(3, 5); i++) this.spawnAnimal('wolf', p.x + rng.int(-24, 24), p.y + rng.int(-24, 24));
+      for (let i = 0; i < rng.int(2, 4); i++) this.spawnAnimal('wolf', p.x + rng.int(-24, 24), p.y + rng.int(-24, 24));
       this.log(`Uma alcateia de lobos famintos ronda ${town.name}`, 'danger', p);
     } else if (r < 0.52) {
       const p = edge(14);

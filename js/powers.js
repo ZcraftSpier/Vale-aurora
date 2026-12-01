@@ -47,9 +47,6 @@ function foundVillage(race) {
 export const POWERS = [
   { id: 'inspect', cat: 'main', icon: 'inspect', name: 'Inspecionar' },
   // criaturas
-  { id: 'v_human', cat: 'life', icon: 'village:human', name: 'Vila humana', apply: foundVillage('human'), once: true },
-  { id: 'v_elf', cat: 'life', icon: 'village:elf', name: 'Vila élfica', apply: foundVillage('elf'), once: true },
-  { id: 'v_orc', cat: 'life', icon: 'village:orc', name: 'Acampamento orc', apply: foundVillage('orc'), once: true },
   { id: 'human', cat: 'life', icon: 'person:human', name: 'Humano', apply: spawnPerson('human') },
   { id: 'elf', cat: 'life', icon: 'person:elf', name: 'Elfo', apply: spawnPerson('elf') },
   { id: 'orc', cat: 'life', icon: 'person:orc', name: 'Orc', apply: spawnPerson('orc') },
@@ -108,8 +105,6 @@ export const POWERS = [
     return true;
   } },
   // reinos
-  { id: 'war', cat: 'kingdom', icon: 'swords', name: 'Semear guerra', once: true, apply: (g, x, y) => diplomacy(g, x, y, 'war') },
-  { id: 'peace', cat: 'kingdom', icon: 'flag', name: 'Impor paz', once: true, apply: (g, x, y) => diplomacy(g, x, y, 'peace') },
   { id: 'gift', cat: 'kingdom', icon: 'chest', name: 'Dádiva', once: true, apply: (g, x, y) => {
     const k = kingdomAt(g, x, y); if (!k) return false;
     k.stock.food += 60; k.stock.wood += 60; k.stock.stone += 40; k.stock.iron += 15; k.stock.gold += 5;

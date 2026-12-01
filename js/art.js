@@ -474,6 +474,7 @@ const ANIMAL_DEF = {
   boar: { w: 19, h: 13, body: ['#2e221c', '#4a382e', '#65503f', '#806650'] },
   sheep: { w: 18, h: 14, body: ['#a8a296', '#d6d0c4', '#efeae0', '#ffffff'] },
   chicken: { w: 11, h: 11, body: ['#b0aa9e', '#e6e2d8', '#f6f3ee', '#ffffff'] },
+  mule: { w: 24, h: 22, body: ['#3e2a1c', '#5e4230', '#7a5a42', '#94745a'] },
 };
 export const ANIMAL_SIZE = ANIMAL_DEF;
 
@@ -515,6 +516,14 @@ export class AnimalArt {
         legs([4, 7, 11, 14]);
         for (let k = 0; k < 16; k++) px(2 + (k % 8) * 2, 3 + ((k / 8) | 0) * 4, k % 2 ? hl : lt, 3, 4);
         px(14, 4, '#3a3a3a', 4, 5); px(16, 5, '#fff');
+      } else if (kind === 'mule') {
+        legs([5, 8, 16, 19]);
+        px(4, 8, md, 17, 9); px(5, 8, lt, 15, 2); px(4, 16, dk, 17, 1);
+        px(19, 3, md, 4, 8); px(21, 2, md, 3, 3); px(23, 5, dk, 1, 3); px(21, 0, dk, 1, 3); px(19, 0, dk, 1, 3); px(21, 4, '#111');
+        px(1, 8, dk, 3, 5);
+        // cargas
+        px(6, 4, '#8a6436', 7, 6); px(7, 5, '#b08a50', 5, 1); px(6, 9, '#5b3a20', 7, 1);
+        px(12, 5, '#c8b89a', 6, 5); px(13, 6, '#e0d4ba', 4, 1); px(9, 3, '#6b4426', 6, 1);
       } else if (kind === 'chicken') {
         px(3, 8, '#e0a020', 1, 3); px(6, 8, '#e0a020', 1, 3);
         px(2, 3, md, 7, 6); px(3, 3, lt, 5, 2); px(8, 1, md, 2, 4); px(9, 0, '#d0302a', 1, 2); px(10, 2, '#e0a020'); px(9, 2, '#111');

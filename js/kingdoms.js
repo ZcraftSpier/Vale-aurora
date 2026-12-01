@@ -141,7 +141,7 @@ export class Kingdom {
     this.history = o.history || [];
   }
   get capital() { return this.towns[0]; }
-  atWar() { return this.wars.size > 0; }
+  atWar() { const g = this._g; return this.wars.size > 0 || !!(g && g.ws && this.id === g.colonyKid && g.ws.local && g.ws.local.wars.length > 0); }
   findBuilding(type, town) {
     for (const id of this.buildingIds) { const b = this._g.buildings.get(id); if (b && b.type === type && b.done && (!town || b.town === town.id)) return b; }
     return null;
@@ -225,7 +225,7 @@ export class Kingdom {
     // membros
     this.members = g.units.filter(u => !u.dead && u.kingdom === this.id && u.isPerson);
     this.pop = this.members.length;
-    if (this.pop === 0) { g.fallKingdom(this, null); return; }
+    if (this.pop === 0) { if (g.ws && this.id === g.colonyKid && g.ws.awayCount() > 0) return; g.fallKingdom(this, null); return; }
     const king = g.unitById(this.king);
     if (!king || king.dead || king.kingdom !== this.id) this.crownNew(g);
     this.assignRoles(g);

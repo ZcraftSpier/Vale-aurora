@@ -16,13 +16,14 @@ export class Input {
     cv.addEventListener('pointermove', e => this.move(e));
     cv.addEventListener('pointerup', e => this.up(e));
     cv.addEventListener('pointercancel', e => this.up(e, true));
-    cv.addEventListener('wheel', e => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+    cv.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(-e.deltaY * 0.0015); if (this.globe) this.app.globeUI.zoom(f); else this.zoomAt(e.clientX, e.clientY, f); }, { passive: false });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => this.key(e, true));
     window.addEventListener('keyup', e => this.key(e, false));
     document.addEventListener('gesturestart', e => e.preventDefault());
   }
   get r() { return this.app.renderer; }
+  get globe() { return this.app.mode === 'globe'; }
   get ui() { return this.app.ui; }
 
   zoomAt(sx, sy, f) {
@@ -50,7 +51,7 @@ export class Input {
     if (this.pts.size === 1) {
       this.drag = { x: e.clientX, y: e.clientY, moved: 0, painting: false };
       const p = this.ui.power;
-      if (p.brush) { this.drag.painting = true; this.applyAt(e.clientX, e.clientY, true); }
+      if (p.brush && !this.globe) { this.drag.painting = true; this.applyAt(e.clientX, e.clientY, true); }
     }
   }
   move(e) {
@@ -65,6 +66,7 @@ export class Input {
       const [a, b] = [...this.pts.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      if (this.globe) { if (this.pinch.d > 10) this.app.globeUI.zoom(d / this.pinch.d); this.app.globeUI.drag(mx - this.pinch.mx, my - this.pinch.my); this.pinch.d = d; this.pinch.mx = mx; this.pinch.my = my; return; }
       const c = this.r.cam;
       c.x -= (mx - this.pinch.mx) * this.r.dpr / c.z;
       c.y -= (my - this.pinch.my) * this.r.dpr / c.z;
@@ -79,6 +81,7 @@ export class Input {
     this.drag.moved += Math.abs(dx) + Math.abs(dy);
     this.drag.x = e.clientX; this.drag.y = e.clientY;
     if (this.drag.painting) { this.applyAt(e.clientX, e.clientY, false); return; }
+    if (this.drag.moved > 6 && this.globe) { this.app.globeUI.drag(dx, dy); return; }
     if (this.drag.moved > 6) {
       const c = this.r.cam;
       c.x -= dx * this.r.dpr / c.z; c.y -= dy * this.r.dpr / c.z;
@@ -113,6 +116,7 @@ export class Input {
   }
 
   tap(sx, sy) {
+    if (this.globe) { this.app.globeUI.tap(sx, sy); return; }
     const g = this.app.game, ui = this.ui;
     const w = this.r.screenToWorld(sx, sy);
     const p = ui.power;
@@ -161,6 +165,7 @@ export class Input {
     if (k === ' ') { e.preventDefault(); this.ui.setSpeed(this.app.speed === 0 ? (this.app.prevSpeed || 1) : (this.app.prevSpeed = this.app.speed, 0)); }
     const sp = { '1': 1, '2': 2, '3': 5, '4': 10, '5': 10 }[k];
     if (sp) this.ui.setSpeed(sp);
+    if (this.globe) { if (k === '+' || k === '=') this.app.globeUI.zoom(1.2); if (k === '-') this.app.globeUI.zoom(0.83); return; }
     if (k === '+' || k === '=') this.zoomAt(innerWidth / 2, innerHeight / 2, 1.25);
     if (k === '-') this.zoomAt(innerWidth / 2, innerHeight / 2, 0.8);
     if (k === 'escape') { this.ui.selectPower(POWERS[0]); this.ui.closePanel(); this.ui.closeDrawer(); }

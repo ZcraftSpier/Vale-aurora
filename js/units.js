@@ -12,7 +12,7 @@ const TICK_MS = 50;
 const SIGHT = 7 * TILE;
 const PREDATORS = new Set(['wolf', 'bear']);
 const PREY = new Set(['deer', 'boar', 'sheep', 'chicken']);
-export const ANIMAL_NAMES = { deer: 'Cervo', wolf: 'Lobo', bear: 'Urso', boar: 'Javali', sheep: 'Ovelha', chicken: 'Galinha', dragon: 'Dragão' };
+export const ANIMAL_NAMES = { deer: 'Cervo', wolf: 'Lobo', bear: 'Urso', boar: 'Javali', sheep: 'Ovelha', chicken: 'Galinha', dragon: 'Dragão', mule: 'Mula de carga' };
 const ANIMAL_STATS = {
   deer: { hp: 30, speed: 3.2, dmg: 3, meat: 8 },
   wolf: { hp: 34, speed: 3.4, dmg: 6, meat: 4 },
@@ -20,6 +20,7 @@ const ANIMAL_STATS = {
   boar: { hp: 40, speed: 2.8, dmg: 6, meat: 8 },
   sheep: { hp: 22, speed: 2.2, dmg: 1, meat: 6 },
   chicken: { hp: 8, speed: 2.0, dmg: 1, meat: 2 },
+  mule: { hp: 50, speed: 2.4, dmg: 3, meat: 10 },
   dragon: { hp: 900, speed: 3.2, dmg: 30, meat: 40 },
 };
 
@@ -234,7 +235,7 @@ export class Unit {
       if (this.rest < 0) this.rest = 0;
     }
     if (this.disease > 0) {
-      this.disease--; this.damage(g, 0.025, null, 'doença');
+      this.disease--; this.damage(g, 0.012, null, 'doença');
       if (this.disease % 60 === 0) { // contágio
         for (const o of g.queryUnits(this.x, this.y, TILE * 1.5)) if (o !== this && o.isPerson && !o.disease && o.race !== 'zombie' && rng.chance(0.25)) o.disease = 1200;
       }
@@ -253,7 +254,7 @@ export class Unit {
     // em pânico / combate
     if ((g.tick + this.id) % 10 === 0) this.scanThreats(g);
     // necessidades urgentes interrompem o trabalho
-    if ((g.tick + this.id) % 20 === 0 && this.race !== 'zombie') {
+    if ((g.tick + this.id) % 20 === 0 && this.race !== 'zombie' && this.job?.type !== 'leave') {
       const jt = this.job?.type;
       if (this.food < 30 && this.carry && this.carry.res === 'food') { const eat = Math.min(this.carry.amt, 2); this.carry.amt -= eat; this.food = Math.min(100, this.food + eat * 30); if (this.carry.amt <= 0) this.carry = null; g.fx.bubble(this, 'food'); }
       else if (this.food < 30 && jt !== 'eat' && jt !== 'fight' && (jt !== 'flee' || this.food < 12) && jt !== 'forage' && jt !== 'hunt') { this.job = null; this.setJob({ type: 'eat' }, 'Com fome, indo comer'); }
@@ -274,6 +275,7 @@ export class Unit {
 
   scanThreats(g) {
     if (this.job && (this.job.type === 'flee' || this.job.type === 'fight')) return;
+    const traveling = this.job && this.job.type === 'leave';
     const near = g.queryUnits(this.x, this.y, SIGHT);
     let best = null, bd = Infinity;
     for (const o of near) {
@@ -283,6 +285,7 @@ export class Unit {
       if (d < bd) { bd = d; best = o; }
     }
     if (!best) return;
+    if (traveling && best.job?.target !== this.id && g.tick - this.lastAttackT > 60) return; // viajantes não se distraem
     if (this.food < 15 && this.job?.type === 'eat' && bd > (2 * TILE) ** 2) return; // fome vem primeiro
     // decide lutar ou fugir
     const fighter = this.role === 'soldier' || this.role === 'king' || this.race === 'orc' || this.race === 'zombie' || this.race === 'bandit' || this.has('corajoso') || this.has('agressivo');
@@ -302,6 +305,19 @@ export class Unit {
   think(g) {
     const w = g.world;
     const k = g.kingdoms.get(this.kingdom);
+    if (this.groupId) {
+      const gr = g.ws && g.ws.groups.find(x => x.id === this.groupId);
+      if (gr) {
+        if (this.raider && gr.state === 'assault' && this.race !== 'zombie') {
+          const t = g.nearestColonist(this, 30 * TILE);
+          if (t) return this.setJob({ type: 'fight', target: t.id, persist: true }, `Atacando ${t.name}`);
+          const b = g.colonyBuilding(this);
+          if (b) return this.setJob({ type: 'raze', b: b.id }, `Atacando ${b.def.name}`);
+        }
+        if (gr.leaving || gr.state === 'leave' || gr.state === 'retreat' || gr.kind === 'out') return this.setJob({ type: 'leave', angle: gr.angle, run: gr.state === 'retreat' }, gr.kind === 'out' ? 'Partindo em viagem' : 'Partindo');
+        if (this.race !== 'zombie') return this.setJob({ type: 'wander', near: false }, this.status);
+      } else this.groupId = null;
+    }
     if (this.race === 'zombie') return this.setJob({ type: 'hunt_people' }, 'Procurando vítimas');
     if (this.faction === 'bandit') return this.setJob({ type: 'raid' }, 'Saqueando');
     // colapso mental
@@ -418,6 +434,15 @@ export class Unit {
   // ================= IA de animais =================
   animalAI(g) {
     const sp = this.species;
+    if (this.leader) {
+      const lead = g.unitById(this.leader);
+      if (!lead || lead.dead) { if (!this.job || this.job.type !== 'leave') this.setJob({ type: 'leave', angle: rng.next() * 6.28 }, 'Partindo'); }
+      else if (Math.hypot(lead.x - this.x, lead.y - this.y) > TILE * 1.5) { if ((g.tick + this.id) % 15 === 0 || !this.path) this.setPath(g, lead.tileIndex(g.world), true); this.status = 'Seguindo o mercador'; }
+      else { this.stop(); }
+      if (this.job && this.job.type === 'leave') { if (JOBS.leave(this, g, this.job)) this.job = null; return; }
+      if (this.path) this.follow(g, false);
+      return;
+    }
     if (sp === 'dragon') return this.dragonAI(g);
     if ((g.tick + this.id) % 12 === 0 && (!this.job || this.job.type === 'wander' || this.job.type === 'graze')) {
       const near = g.queryUnits(this.x, this.y, SIGHT);
@@ -428,7 +453,7 @@ export class Unit {
         let prey = null, bd = Infinity;
         for (const o of near) {
           if (o.dead || o.inside || o === this) continue;
-          if (!(PREY.has(o.species) || (o.isPerson && (g.isNight || this.food < 20 || sp === 'bear' && this.food < 30)))) continue;
+          if (!(PREY.has(o.species) || (o.isPerson && !o.raider && ((sp === 'wolf' && (g.isNight || this.food < 20)) || this.food < 12)))) continue;
           const d = (o.x - this.x) ** 2 + (o.y - this.y) ** 2;
           if (d < bd) { bd = d; prey = o; }
         }
@@ -514,6 +539,35 @@ function randomNear(g, u, r, region = true) {
 }
 
 export const JOBS = {
+  leave(u, g, j) { // sai do mapa pela borda na direção indicada
+    if (j.dest === undefined) { j.dest = g.edgeTile(j.angle ?? 0); if (j.dest < 0) j.dest = -2; }
+    let r = j.dest >= 0 ? u.walkTo(g, j.dest, !!j.run) : 'arrived';
+    const tx = u.tx(), ty = u.ty();
+    if (tx <= 1 || ty <= 1 || tx >= g.world.w - 2 || ty >= g.world.h - 2) r = 'arrived';
+    if (r === 'fail') { j.fails = (j.fails || 0) + 1; j.dest = g.edgeTile((j.angle ?? 0) + j.fails * 0.8); if (j.fails > 4) r = 'arrived'; else return false; }
+    if (r === 'arrived' || ++j.t > 4000) {
+      u.left = true;
+      if (g.ws) g.ws.onUnitLeft(g, u);
+      u.dead = true; u.deadT = 1e6; u.butchered = true; u.job = null;
+    }
+    return false;
+  },
+
+  raze(u, g, j) { // invasores atacando construções da colônia
+    const b = g.buildings.get(j.b);
+    if (!b || b.destroyed) return true;
+    if (j.stage === 0) { j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1; }
+    if (j.stage === 1) {
+      const r = u.walkTo(g, j.spot, true, true);
+      if (r === 'fail') return true;
+      if (r !== 'arrived') return false;
+      j.stage = 2;
+    }
+    u.faceTo((b.x + b.w / 2) * TILE, (b.y + b.h / 2) * TILE);
+    if (u.lock <= 0) { u.setAnim(rng.pick(['slash', 'slash2', 'thrust']), 600); b.damage(g, 3 * (RACES[u.race]?.str || 1), u); if (rng.chance(0.04)) g.ignite(b.x + rng.int(0, b.w - 1), b.y + rng.int(0, b.h - 1), 120); }
+    return ++j.t > 600;
+  },
+
   wander(u, g, j) {
     if (j.dest === undefined) {
       const k = g.kingdoms.get(u.kingdom);

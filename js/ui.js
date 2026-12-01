@@ -34,10 +34,11 @@ export class UI {
     document.querySelectorAll('#toolbar button').forEach(b => b.addEventListener('click', () => {
       this.app.game.sfx.unlock();
       if (b.dataset.tool) { this.selectPower(POWERS[0]); this.closeDrawer(); }
+      if ((b.dataset.cat || b.dataset.tool) && this.app.mode === 'globe') this.app.setMode('local');
       if (b.dataset.cat) this.toggleDrawer(b.dataset.cat);
       if (b.dataset.view === 'kingdoms') { this.closeDrawer(); this.toggleView('kingdoms'); }
       if (b.dataset.view === 'chronicle') { this.closeDrawer(); this.toggleView('chronicle'); }
-      if (b.dataset.view === 'map') { $('#minimap').classList.toggle('hidden'); b.classList.toggle('on', !$('#minimap').classList.contains('hidden')); this.app.minimapDirty = true; }
+      if (b.dataset.view === 'globe') { this.app.setMode(this.app.mode === 'globe' ? 'local' : 'globe'); }
     }));
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') this.closeModal(); });
     const mm = $('#minimap');
@@ -95,6 +96,7 @@ export class UI {
       if (b.dataset.tool) b.classList.toggle('on', !cat);
       else if (b.dataset.cat) b.classList.toggle('on', b.dataset.cat === cat);
       else if (b.dataset.view === 'kingdoms' || b.dataset.view === 'chronicle') b.classList.toggle('on', this.view?.kind === b.dataset.view);
+      else if (b.dataset.view === 'globe') b.classList.toggle('on', this.app.mode === 'globe');
     });
   }
   selectPower(p) {
@@ -138,6 +140,8 @@ export class UI {
     else if (v.kind === 'kingdoms') [title, html] = this.kingdomsHtml();
     else if (v.kind === 'chronicle') [title, html] = this.chronicleHtml();
     else if (v.kind === 'tile') [title, html] = this.tileHtml(v.ref);
+    let gf = null;
+    if (v.kind === 'globe') [title, html, gf] = this.app.globeUI.panel(v.ref);
     $('#panel-title').textContent = title;
     body.innerHTML = html;
     body.scrollTop = force ? 0 : st;
@@ -149,6 +153,8 @@ export class UI {
     body.querySelectorAll('[data-kingdom]').forEach(el => el.addEventListener('click', () => { const k = this.g.kingdoms.get(+el.dataset.kingdom); if (k) { this.openPanel('kingdom', k); if (k.capital) this.app.focus(k.capital.x * TILE, k.capital.y * TILE); } }));
     body.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => { const [x, y, uid] = el.dataset.goto.split(',').map(Number); const u = uid ? this.g.unitById(uid) : null; if (u && !u.dead) this.selectUnit(u, true); else if (!isNaN(x)) this.app.focus(x, y); }));
     body.querySelectorAll('[data-filter]').forEach(el => el.addEventListener('click', () => { this.chronFilter = el.dataset.filter; this.render(true); }));
+    if (v.kind === 'globe') this.app.globeUI.bindPanel(body, v.ref, gf);
+    body.querySelectorAll('[data-tile]').forEach(el => el.addEventListener('click', () => this.app.showTile(+el.dataset.tile)));
     const fb = body.querySelector('#btn-follow');
     if (fb) fb.addEventListener('click', () => { this.follow = this.follow ? null : v.ref; this.render(); });
   }
@@ -290,7 +296,7 @@ export class UI {
     const items = g.chronicle.filter(match).slice(0, 160);
     return ['Crônica do Mundo', `
       <div class="filters">${Object.entries(F).map(([k, v]) => `<button data-filter="${k}" class="${this.chronFilter === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-      ${items.map(e => `<div class="chron ${e.type}" ${e.pos ? `data-goto="${Math.round(e.pos.x)},${Math.round(e.pos.y)},${e.unitId || 0}"` : ''}>${ico(LOG_ICON[e.type] || 'scroll')}<span class="d">${esc(e.date)}</span>${esc(e.text)}</div>`).join('') || '<div class="muted">Nada aconteceu ainda...</div>'}`];
+      ${items.map(e => `<div class="chron ${e.type}" ${e.pos ? `data-goto="${Math.round(e.pos.x)},${Math.round(e.pos.y)},${e.unitId || 0}"` : e.tile !== undefined ? `data-tile="${e.tile}"` : ''}>${ico(LOG_ICON[e.type] || 'scroll')}<span class="d">${esc(e.date)}</span>${esc(e.text)}</div>`).join('') || '<div class="muted">Nada aconteceu ainda...</div>'}`];
   }
   tileHtml(t) {
     const g = this.g, w = g.world;
@@ -313,14 +319,16 @@ export class UI {
   // ---------- HUD ----------
   updateHud() {
     const g = this.g;
+    if (!g.world) { $('#date').textContent = 'Escolha onde sua civilização vai nascer'; $('#substats').textContent = 'Gire o globo com o dedo'; return; }
     const h = g.hour;
     const icon = g.isNight ? 'moon' : (h < 8 || h > 18) ? 'dawn' : 'sun';
     const key = icon + g.weather.type;
     if (this._todKey !== key) { this._todKey = key; $('#tod-icon').innerHTML = ico(icon) + (WEATHER_ICON[g.weather.type] ? ico(WEATHER_ICON[g.weather.type]) : ''); }
     $('#date').textContent = g.dateStr();
     const pop = g.units.filter(u => !u.dead && u.isPerson && u.race !== 'zombie' && u.faction !== 'bandit').length;
-    const ks = [...g.kingdoms.values()].filter(k => !k.dead).length;
-    const wars = [...g.kingdoms.values()].reduce((a, k) => a + (k.dead ? 0 : k.wars.size), 0) / 2;
+    const ws = g.ws;
+    const ks = ws ? [...ws.factions.values()].filter(f => !f.dead && f.kind === 'kingdom').length : [...g.kingdoms.values()].filter(k => !k.dead).length;
+    const wars = ws && ws.local ? ws.local.wars.length : 0;
     $('#substats').innerHTML = `${ico('people')} ${pop} &nbsp;${ico('castle')} ${ks}${wars ? ` &nbsp;${ico('swords')} ${wars}` : ''} &nbsp;${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
   }
 
@@ -331,10 +339,11 @@ export class UI {
   }
   toast(text, type = '', e = null) {
     const box = $('#toasts');
-    while (box.children.length >= 3) box.firstChild.remove();
+    while (box.children.length >= (innerWidth < 600 ? 2 : 3)) box.firstChild.remove();
     const d = document.createElement('div');
     d.className = 'toast ' + type;
     d.innerHTML = (LOG_ICON[type] ? ico(LOG_ICON[type]) + ' ' : '') + esc(text);
+    if (e && e.tile !== undefined && !e.pos) d.addEventListener('click', () => { this.app.showTile(e.tile); d.remove(); });
     if (e && e.pos) d.addEventListener('click', () => { const u = e.unitId ? this.g.unitById(e.unitId) : null; if (u && !u.dead) this.selectUnit(u, true); else this.app.focus(e.pos.x, e.pos.y); d.remove(); });
     box.appendChild(d);
     setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 450); }, 4200);
@@ -352,6 +361,7 @@ export class UI {
         <button id="m-new">${ico('globe')} Novo mundo</button>
         <label class="toggle"><span>${ico('speaker')} Som</span> <input type="checkbox" id="m-sound" ${a.game.sfx.enabled ? 'checked' : ''}></label>
         <label class="toggle"><span>${ico('flag')} Mostrar territórios</span> <input type="checkbox" id="m-terr" ${a.renderer.showTerritory ? 'checked' : ''}></label>
+        <button id="m-mini">${ico('map')} Minimapa</button>
         <button id="m-full">${ico('full')} Tela cheia</button>
         <button id="m-help">${ico('help')} Como jogar</button>
         <button id="m-close">Fechar</button>
@@ -361,6 +371,7 @@ export class UI {
     $('#m-new').onclick = () => { this.closeModal(); a.showStart(true); };
     $('#m-sound').onchange = e => { a.game.sfx.enabled = e.target.checked; try { localStorage.setItem('va-sound', e.target.checked ? '1' : '0'); } catch (_) {} };
     $('#m-terr').onchange = e => { a.renderer.showTerritory = e.target.checked; a.game.world.markAllDirty(); };
+    $('#m-mini').onclick = () => { $('#minimap').classList.toggle('hidden'); this.app.minimapDirty = true; this.closeModal(); };
     $('#m-full').onclick = () => { const el = document.documentElement; if (!document.fullscreenElement) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); else document.exitFullscreen?.(); this.closeModal(); };
     $('#m-help').onclick = () => this.openHelp();
     $('#m-close').onclick = () => this.closeModal();
@@ -376,6 +387,7 @@ export class UI {
         <li>${ico('mountain')} <b>Terreno</b>: erguer/afundar terra, pintar biomas e minérios</li>
         <li>${ico('crown')} <b>Poder</b>: semear guerras, impor a paz, dar dádivas ou enlouquecer aldeões</li>
         <li>Com um poder de pincel ativo, use <b>dois dedos</b> para mover a câmera</li>
+        <li>${ico('globe')} <b>Mundo</b>: o planeta inteiro. Cada mapa mostra só uma civilização; as outras vivem em outras partes do globo e mandam caravanas, emissários e exércitos. Toque num povo para negociar, guerrear ou passar a observá-lo</li>
         <li>${ico('scroll')} A <b>Crônica</b> guarda toda a história — toque num evento para ir até ele</li>
         <li>Teclado: espaço pausa, 1–5 velocidades, WASD/setas movem</li>
       </ul>

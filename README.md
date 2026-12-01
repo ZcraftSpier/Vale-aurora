@@ -17,6 +17,9 @@ Para jogar no celular, publique a pasta em qualquer hospedagem estática (GitHub
 
 ## O que existe
 
+- **Planeta em forma de globo** (estilo RimWorld): você escolhe onde sua civilização nasce. Cada mapa local mostra **uma** civilização; as outras (humanos, elfos, orcs), covis de bandidos e necrópoles vivem em outras partes do globo.
+- **Diplomacia e viagens**: caravanas de comércio, emissários, incursões de guerra que chegam pela borda do mapa vindas da direção certa, expedições militares e colonos que partem do seu mapa e viajam pelo globo. Dá para passar a observar qualquer outro reino (o anterior fica guardado do jeito que estava).
+
 - **Mundo procedural**: continentes, rios, biomas (pradaria, floresta, savana, neve, pântano, colinas, montanhas), estações do ano, clima (chuva, tempestade, neve), dia e noite com iluminação.
 - **Aldeões estilo RimWorld**: fome, energia, humor com pensamentos, traços de personalidade, 7 habilidades que evoluem, relações, casamentos, filhos, envelhecimento, colapsos mentais (tristeza, brigas, deserção).
 - **Reinos estilo WorldBox**: território, construções (salão, casas, armazém, fazendas, quartel, ferraria, taverna, templo, torres), economia, expansão para novas cidades, sucessão real, golpes, rebeliões, diplomacia, guerras e conquista de cidades.

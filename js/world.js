@@ -56,7 +56,9 @@ export class World {
   }
 
   // ---------------- Geração ----------------
-  generate() {
+  // clima: { temp, rain, mountains, coastal } vindo do tile do planeta (opcional)
+  generate(climate = null) {
+    const C = climate || { temp: 0.5, rain: 0.5, mountains: 0.15, coastal: true };
     const { w, h } = this;
     const r = new RNG(this.seed);
     const nE = new Noise(this.seed), nM = new Noise(this.seed + 101), nT = new Noise(this.seed + 202), nD = new Noise(this.seed + 303);
@@ -71,14 +73,15 @@ export class World {
       const dy = (nD.fbm(x * sc * 2 + 50, y * sc * 2 + 50, 3) - 0.5) * 0.25;
       const d = Math.sqrt((nx + dx) ** 2 * 3.2 + (ny + dy) ** 2 * 3.6);
       let e = nE.fbm(x * sc * 4, y * sc * 4, 6);
-      e = e * 1.25 - d * d * 1.15 + 0.15;
+      e = C.coastal ? e * 1.25 - d * d * 1.15 + 0.15 : e * 1.25 - d * d * 0.25;
       elev[i] = e;
-      moist[i] = nM.fbm(x * sc * 3.5 + 10, y * sc * 3.5 + 10, 4);
-      temp[i] = 0.62 * (y / h) + 0.5 * (nT.fbm(x * sc * 2, y * sc * 2, 3) - 0.5) + 0.2;
+      moist[i] = nM.fbm(x * sc * 3.5 + 10, y * sc * 3.5 + 10, 4) + (C.rain - 0.5) * 0.55;
+      temp[i] = C.temp + 0.22 * (y / h - 0.5) + 0.35 * (nT.fbm(x * sc * 2, y * sc * 2, 3) - 0.5);
     }
     const sorted = Array.from(elev).sort((a, b) => a - b);
     const q = p => sorted[Math.floor(p * (N - 1))];
-    const deep = q(0.30), sea = q(0.40), beach = q(0.43), hill = q(0.86), mount = q(0.935);
+    const mtn = Math.min(1, C.mountains || 0);
+    const deep = q(C.coastal ? 0.26 : 0.015), sea = q(C.coastal ? 0.34 : 0.05), beach = q(C.coastal ? 0.37 : 0.07), hill = q(0.86 - mtn * 0.2), mount = q(0.94 - mtn * 0.14);
     this.levels = { deep, sea, beach, hill, mount };
 
     for (let i = 0; i < N; i++) {

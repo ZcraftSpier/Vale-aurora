@@ -66,7 +66,7 @@
   <button data-cat="kingdom"><span data-icon="crown"></span><small>Poder</small></button>
   <button data-view="kingdoms"><span data-icon="castle"></span><small>Reinos</small></button>
   <button data-view="chronicle"><span data-icon="scroll"></span><small>Crônica</small><i id="chron-dot" class="dot hidden"></i></button>
-  <button data-view="map"><span data-icon="map"></span><small>Mapa</small></button>
+  <button data-view="globe"><span data-icon="globe"></span><small>Mundo</small></button>
 </nav>
 
 <!-- Menu / modais -->
@@ -85,15 +85,15 @@
       <button id="btn-new" class="primary"><span data-icon="globe"></span> Novo mundo</button>
     </div>
     <div id="newworld" class="hidden">
-      <label>Tamanho
+      <label>Tamanho do mapa local
         <select id="nw-size">
-          <option value="96x72">Pequeno (rápido)</option>
-          <option value="144x108" selected>Médio</option>
-          <option value="200x150">Grande</option>
+          <option value="90x70">Pequeno (rápido)</option>
+          <option value="120x90" selected>Médio</option>
+          <option value="160x120">Grande</option>
         </select>
       </label>
-      <label>Reinos iniciais
-        <select id="nw-kingdoms"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option value="0">0 (eu crio)</option></select>
+      <label>Outros povos
+        <select id="nw-kingdoms"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>8</option></select>
       </label>
       <label>Semente <input id="nw-seed" inputmode="numeric" placeholder="aleatória"></label>
       <button id="btn-create" class="primary">Criar mundo</button>

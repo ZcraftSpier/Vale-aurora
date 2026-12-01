@@ -32,11 +32,16 @@ export class Renderer {
     let n0 = 0, n1 = 0;
     for (const k of this.chunks.keys()) (k & 1) ? n1++ : n0++;
     if (n0 <= MAX0 && n1 <= MAX1) return;
-    const list = [...this.chunks.entries()].filter(([k]) => n0 > MAX0 ? !(k & 1) : (k & 1)).sort((a, b) => (a[1].used || 0) - (b[1].used || 0));
+    const list = [...this.chunks.entries()].filter(([k, v]) => (n0 > MAX0 ? !(k & 1) : (k & 1)) && v.used !== this.frameNo).sort((a, b) => (a[1].used || 0) - (b[1].used || 0));
     const excess = n0 > MAX0 ? n0 - MAX0 : n1 - MAX1;
-    for (let i = 0; i < excess; i++) this.chunks.delete(list[i][0]);
+    for (let i = 0; i < Math.min(excess, list.length); i++) this.chunks.delete(list[i][0]);
   }
-  setGame(g) { this.g = g; this.chunks.clear(); g.on('flash', () => { this.flash = 1; }); }
+  buildOverview() {
+    this.overviewT = 0;
+    if (!this.overview) this.overview = canvas(1, 1);
+    this.drawMinimap(this.overview, true);
+  }
+  setGame(g) { this.g = g; this.chunks.clear(); this.overview = null; g.on('flash', () => { this.flash = 1; }); }
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     this.dpr = dpr;
@@ -175,23 +180,26 @@ export class Renderer {
     const cx0 = Math.max(0, Math.floor(vx0 / CPX)), cy0 = Math.max(0, Math.floor(vy0 / CPX));
     const cx1 = Math.min(w.chunksW - 1, Math.floor(vx1 / CPX)), cy1 = Math.min(w.chunksH - 1, Math.floor(vy1 / CPX));
     this.frameNo = (this.frameNo || 0) + 1;
-    const lod = z < 0.55 ? 1 : 0;
-    let budget = lod ? 6 : 3;
+    const nVis = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
+    // longe ou muitos pedaços na tela: usa a versão em 1/4 de resolução (evita estourar memória no celular)
+    const lod = (z < 1.0 || nVis > 30) ? 1 : 0;
+    let bakes = lod ? 5 : 3;
+    if (!this.overview || this.overviewT++ > 120) this.buildOverview();
     const visible = new Set();
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
       const ci = cy * w.chunksW + cx;
       visible.add(ci);
       let ch = this.chunks.get(ci * 2 + lod);
-      if (!ch || (w.dirty.has(ci) && budget-- > 0)) {
+      if ((!ch || w.dirty.has(ci)) && bakes > 0) {
+        bakes--;
         if (w.dirty.has(ci)) { this.chunks.delete(ci * 2 + (1 - lod)); w.dirty.delete(ci); }
         this.bake(ci, lod); ch = this.chunks.get(ci * 2 + lod);
       }
-      ch.used = this.frameNo;
       const sx = Math.round(cx * CPX * z) + offX, sy = Math.round(cy * CPX * z) + offY;
       const ex = Math.round((cx + 1) * CPX * z) + offX, ey = Math.round((cy + 1) * CPX * z) + offY;
-      ctx.drawImage(ch.cv, sx, sy, ex - sx, ey - sy);
+      if (ch) { ch.used = this.frameNo; ctx.drawImage(ch.cv, sx, sy, ex - sx, ey - sy); }
+      else ctx.drawImage(this.overview, cx * CHUNK, cy * CHUNK, CHUNK, CHUNK, sx, sy, ex - sx, ey - sy); // provisório até desenhar
     }
-    // re-cozinha chunks sujos fora da tela devagar
     for (const ci of w.dirty) if (!visible.has(ci)) { this.chunks.delete(ci * 2); this.chunks.delete(ci * 2 + 1); w.dirty.delete(ci); }
 
     const S = (x, y) => [x * z + offX, y * z + offY];
@@ -354,6 +362,7 @@ export class Renderer {
       if (tiny && !p.glow) continue;
       ctx.globalAlpha = p.smoke ? a * 0.45 : a;
       if (p.text) { ctx.font = `bold ${Math.max(10, 6 * z)}px system-ui`; ctx.fillStyle = p.c; ctx.textAlign = 'center'; ctx.fillText(p.text, p.x * z + offX, p.y * z + offY); }
+      else if (p.arrow) { ctx.strokeStyle = '#d8c8a0'; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(p.x * z + offX, p.y * z + offY); ctx.lineTo((p.x - p.vx * 0.5) * z + offX, (p.y - p.vy * 0.5) * z + offY); ctx.stroke(); }
       else { ctx.fillStyle = p.c; const s = p.s * z; ctx.fillRect(p.x * z + offX - s / 2, p.y * z + offY - s / 2, s, s); }
     }
     ctx.globalAlpha = 1;
@@ -438,7 +447,7 @@ export class Renderer {
   }
 
   // ------------- minimapa -------------
-  drawMinimap(mc) {
+  drawMinimap(mc, plain = false) {
     const g = this.g, w = g.world;
     if (mc.width !== w.w || mc.height !== w.h) { mc.width = w.w; mc.height = w.h; }
     const ctx = mc.getContext('2d');
@@ -460,6 +469,7 @@ export class Renderer {
       ctx.fillStyle = u.species === 'dragon' ? '#ff2020' : u.race === 'zombie' ? '#80ff60' : '#000';
       ctx.fillRect((u.x / TILE | 0) - 1, (u.y / TILE | 0) - 1, 2, 2);
     }
+    if (plain) return;
     // retângulo da câmera
     const c = this.cam, W = this.cv.width / c.z / TILE, H = this.cv.height / c.z / TILE;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
