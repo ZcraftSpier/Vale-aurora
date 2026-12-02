@@ -101,6 +101,11 @@ export class Renderer {
         if (nb[2] >= 0 && w.tiles[nb[2]] !== T.MOUNTAIN) { ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(px, py, 3, TILE); }
         if (nb[3] >= 0 && w.tiles[nb[3]] !== T.MOUNTAIN) { ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(px + TILE - 3, py, 3, TILE); }
       } else if (nb[0] >= 0 && w.tiles[nb[0]] === T.MOUNTAIN) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(px, py, TILE, 6); }
+      // neve acumulada (assada no chão, por baixo de árvores e construções)
+      if (this.snowLevel > 0 && !isWater(t) && t !== T.MOUNTAIN && t !== T.SNOW && t !== T.LAVA && w.bld[i] < 0) {
+        const hsh = ((w.variant[i] * 37 + i * 13) & 255) / 255;
+        if (hsh < this.snowLevel * 1.05) { ctx.globalAlpha = Math.min(0.9, (this.snowLevel * 1.05 - hsh) * 5); ctx.drawImage(this.snowPatches()[(i * 7) & 3], px, py); ctx.globalAlpha = 1; }
+      }
       // espuma na costa
       if (isWater(t)) {
         ctx.fillStyle = t === T.DEEP ? 'rgba(80,140,210,0.5)' : 'rgba(220,240,255,0.55)';
@@ -185,6 +190,9 @@ export class Renderer {
     const lod = (z < 1.0 || nVis > 30) ? 1 : 0;
     let bakes = lod ? 5 : 3;
     if (!this.overview || this.overviewT++ > 120) this.buildOverview();
+    // neve em degraus: só redesenha o chão quando o nível muda
+    const sl = Math.round((g.weather.snow || 0) * 6) / 6;
+    if (sl !== (this.snowLevel || 0)) { this.snowLevel = sl; w.markAllDirty(); }
     const visible = new Set();
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
       const ci = cy * w.chunksW + cx;
@@ -205,6 +213,7 @@ export class Renderer {
     const S = (x, y) => [x * z + offX, y * z + offY];
     // brilho da água
     if (z > 1.2) this.drawWaterSparkles(ctx, vx0, vy0, vx1, vy1, z, offX, offY);
+    if (z > 0.9) this.drawGroundWeather(ctx, vx0, vy0, vx1, vy1, z, offX, offY);
     // fogo
     const fires = [];
     for (const i of w.fires) {
@@ -274,12 +283,81 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5 * this.dpr;
       ctx.beginPath(); ctx.arc(sx, sy, this.brush.r * TILE * z, 0, Math.PI * 2); ctx.stroke();
     }
+    this.drawSky(ctx, W, H, z, offX, offY);
     this.drawWeather(ctx, W, H, dt);
     this.drawNight(ctx, W, H, z, offX, offY, vis, fires);
     this.drawChosenPointer(ctx, W, H, S);
     if (this.flash > 0) { ctx.fillStyle = `rgba(255,255,240,${this.flash * 0.6})`; ctx.fillRect(0, 0, W, H); this.flash = Math.max(0, this.flash - dt / 250); }
   }
 
+  // neve acumulada e poças em tiles livres
+  snowPatches() {
+    if (this._snowP) return this._snowP;
+    this._snowP = [0, 1, 2, 3].map(v => { const c = canvas(32, 32);
+      const x = c.getContext('2d');
+      let s = v * 977 + 13; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      for (let k = 0; k < 9; k++) { const cx = 4 + rnd() * 24, cy = 4 + rnd() * 24, r = 4 + rnd() * 7; for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) if (xx * xx + yy * yy * 1.6 <= r * r) { const px = Math.round(cx + xx), py = Math.round(cy + yy); if (px >= 0 && py >= 0 && px < 32 && py < 32) { x.fillStyle = yy < -r * 0.4 ? '#ffffff' : yy > r * 0.5 ? '#c8d6e4' : '#eef3f8'; x.fillRect(px, py, 1, 1); } } }
+      return c; });
+    return this._snowP;
+  }
+  drawGroundWeather(ctx, vx0, vy0, vx1, vy1, z, offX, offY) {
+    const g = this.g, w = g.world, wt = g.weather;
+    const snow = wt.snow || 0, wet = wt.wet || 0;
+    if (wet < 0.03) return;
+    const x0 = Math.max(0, (vx0 / TILE) | 0), y0 = Math.max(0, (vy0 / TILE) | 0), x1 = Math.min(w.w - 1, (vx1 / TILE) | 0), y1 = Math.min(w.h - 1, (vy1 / TILE) | 0);
+    const SP = null;
+    const raining = (wt.type === 'rain' || wt.type === 'storm') && wt.intensity > 0.3;
+    const ts = TILE * z;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * w.w + x, t = w.tiles[i];
+      if (isWater(t) || t === T.MOUNTAIN || t === T.LAVA || w.obj[i] || w.bld[i] >= 0) continue;
+      // copas de árvores e telhados invadem os tiles de cima
+      const b1 = i + w.w, b2 = i + 2 * w.w;
+      if (y + 1 < w.h && (isTree(w.obj[b1]) || w.obj[b1] === O.BUSH || w.bld[b1] >= 0)) continue;
+      if (y + 2 < w.h && (isTree(w.obj[b2]) || w.bld[b2] >= 0)) continue;
+      const hsh = ((w.variant[i] * 37 + i * 13) & 255) / 255;
+      const sx = x * TILE * z + offX, sy = y * TILE * z + offY;
+      if (SP && t !== T.SNOW && hsh < snow * 1.05) { ctx.globalAlpha = Math.min(0.85, (snow * 1.05 - hsh) * 5); ctx.drawImage(SP[(i * 7) & 3], sx, sy, ts, ts); ctx.globalAlpha = 1; continue; }
+      if (wet > 0.03 && ((w.variant[i] * 53 + i * 7) % 9) === 0 && (t === T.GRASS || t === T.ROAD || t === T.DRY || t === T.FARM || t === T.SAND || t === T.FLOOR || t === T.ASH)) {
+        const r = (5 + ((i * 3) & 7)) * wet * z, cx = sx + ts * (0.3 + ((i >> 3) & 3) * 0.12), cy = sy + ts * (0.45 + ((i >> 5) & 3) * 0.08);
+        ctx.fillStyle = `rgba(60,95,140,${0.42 * Math.min(1, wet * 1.5)})`; ctx.beginPath(); ctx.ellipse(cx, cy, r * 1.6, r * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(200,225,255,${0.35 * wet})`; ctx.fillRect(cx - r * 0.9, cy - r * 0.35, r * 0.8, Math.max(1, z * 0.6));
+        if (raining) { const ph = ((this.time / 700) + (i % 10) / 10) % 1; ctx.strokeStyle = `rgba(220,235,255,${0.5 * (1 - ph)})`; ctx.lineWidth = Math.max(1, z * 0.4); ctx.beginPath(); ctx.ellipse(cx + ((i * 5) % 7 - 3) * z, cy, r * ph * 1.2, r * ph * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); }
+      }
+    }
+  }
+  // céu: tons de amanhecer/entardecer, sombras de nuvens e neblina da manhã
+  drawSky(ctx, W, H, z, offX, offY) {
+    const g = this.g, h = g.hour, wt = g.weather, t = this.time / 1000;
+    const bell = (x, a, b) => x <= a || x >= b ? 0 : Math.sin((x - a) / (b - a) * Math.PI);
+    // nuvens: sombras que passam pelo chão (presas ao mundo)
+    const cloud = Math.min(1, 0.25 + wt.intensity * 0.9);
+    if (cloud > 0.05) {
+      const ww = g.world.w * TILE, hh = g.world.h * TILE;
+      for (let k = 0; k < 7; k++) {
+        const r = (180 + (k * 71) % 160) * z;
+        const wx = ((k * 977 + t * (8 + k)) % (ww + 800)) - 400, wy = ((k * 613) % hh);
+        const sx = wx * z + offX, sy = wy * z + offY;
+        if (sx < -r || sy < -r || sx > W + r || sy > H + r) continue;
+        const gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+        gr.addColorStop(0, `rgba(10,14,30,${0.16 * cloud})`); gr.addColorStop(1, 'rgba(10,14,30,0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(sx, sy, r * 1.4, r * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // neblina da manhã (mais forte no outono e na primavera)
+    const fog = bell(h, 4, 9) * (g.seasonIdx === 2 ? 0.32 : g.seasonIdx === 0 ? 0.22 : g.seasonIdx === 3 ? 0.18 : 0.1) * (wt.type === 'storm' ? 0.4 : 1);
+    if (fog > 0.01) {
+      ctx.fillStyle = `rgba(214,222,232,${fog * 0.55})`; ctx.fillRect(0, 0, W, H);
+      for (let k = 0; k < 4; k++) { const y = ((k * 0.27 + t * 0.008 * (k + 1)) % 1.2 - 0.1) * H; const gr = ctx.createLinearGradient(0, y - 80, 0, y + 80); gr.addColorStop(0, 'rgba(230,236,244,0)'); gr.addColorStop(0.5, `rgba(230,236,244,${fog * 0.6})`); gr.addColorStop(1, 'rgba(230,236,244,0)'); ctx.fillStyle = gr; ctx.fillRect(0, y - 80, W, 160); }
+    }
+    // amanhecer rosado e entardecer dourado
+    const dawn = bell(h, 4.6, 7.6), dusk = bell(h, 16.6, 20.2);
+    if (dawn > 0.01) { ctx.fillStyle = `rgba(255,150,180,${dawn * 0.13})`; ctx.fillRect(0, 0, W, H); }
+    if (dusk > 0.01) {
+      ctx.fillStyle = `rgba(255,120,40,${dusk * 0.16})`; ctx.fillRect(0, 0, W, H);
+      const gr = ctx.createLinearGradient(0, 0, 0, H * 0.5); gr.addColorStop(0, `rgba(255,170,80,${dusk * 0.18})`); gr.addColorStop(1, 'rgba(255,170,80,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H * 0.5);
+    }
+  }
   drawWaterSparkles(ctx, vx0, vy0, vx1, vy1, z, offX, offY) {
     const w = this.g.world;
     const t = (this.time / 600) | 0;

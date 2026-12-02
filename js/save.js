@@ -79,7 +79,7 @@ export function deserializeLocal(d, g) {
 export function serialize(g) {
   return JSON.stringify({
     v: 2, local: serializeLocal(g), ws: g.ws.serialize(),
-    lastDay: g.lastDay, lastSeason: g.lastSeason, weather: g.weather, stats: g.stats, rng: rng.s, harsh: !!g.harshWinter, lastJoinReq: g.lastJoinReq || 0, scenario: g.scenario || null,
+    lastDay: g.lastDay, lastSeason: g.lastSeason, weather: g.weather, stats: g.stats, rng: rng.s, harsh: !!g.harshWinter, lineage: g.lineage || {}, history: g.history || [], lastJoinReq: g.lastJoinReq || 0, scenario: g.scenario || null,
     ids: { unit: getNextId(), bk: getIds(), town: getTownId(), item: getItemId() },
     chronicle: g.chronicle.slice(0, 200),
   });
@@ -91,7 +91,7 @@ export function deserialize(json) {
   const g = new Game();
   g.tick = d.local.tick; g.lastDay = d.lastDay; g.lastSeason = d.lastSeason;
   g.weather = d.weather; g.stats = d.stats; g.chronicle = d.chronicle || [];
-  g.harshWinter = !!d.harsh; g.lastJoinReq = d.lastJoinReq || 0; g.scenario = d.scenario || null;
+  g.harshWinter = !!d.harsh; g.lineage = d.lineage || {}; g.history = d.history || []; g.lastJoinReq = d.lastJoinReq || 0; g.scenario = d.scenario || null;
   rng.s = d.rng || 1;
   g.ws = WorldSim.deserialize(d.ws); g.ws.g = g;
   if (d.ids.item) setItemId(d.ids.item);

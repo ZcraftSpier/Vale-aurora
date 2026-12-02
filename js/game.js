@@ -34,7 +34,8 @@ export class Game {
     this.homeCount = new Map();
     this.fx = new FX(); this.sfx = new Sfx();
     this.grid = new Map(); this.gridSize = 256;
-    this.weather = { type: 'clear', until: 0, intensity: 0 };
+    this.weather = { type: 'clear', until: 0, intensity: 0, snow: 0, wet: 0 };
+    this.lineage = {}; this.history = [];
     this.listeners = {};
     this.pathBudget = 0;
     this.lastDay = 0; this.lastSeason = 0;
@@ -508,7 +509,7 @@ export class Game {
   updateWeather() {
     const wt = this.weather;
     if (this.tick >= wt.until) {
-      const winter = this.seasonIdx === 3, summer = this.seasonIdx === 1;
+      const winter = this.seasonIdx === 3 || (this.seasonIdx === 2 && this.day % DAYS_PER_SEASON === DAYS_PER_SEASON - 1), summer = this.seasonIdx === 1;
       const r = rng.next();
       let type = 'clear';
       if (r < (summer ? 0.12 : 0.26)) type = winter ? 'snow' : 'rain';
@@ -518,6 +519,12 @@ export class Game {
     }
     const target = wt.type === 'clear' ? 0 : wt.type === 'storm' ? 1 : 0.7;
     wt.intensity += (target - wt.intensity) * 0.01;
+    // neve acumula no chão e derrete fora do inverno; chuva e degelo deixam poças
+    wt.snow = wt.snow || 0; wt.wet = wt.wet || 0;
+    if (wt.type === 'snow') wt.snow = Math.min(1, wt.snow + 0.0007 * wt.intensity);
+    else if (this.seasonIdx !== 3 && wt.snow > 0) { const melt = this.seasonIdx === 1 ? 0.002 : 0.0006; wt.snow = Math.max(0, wt.snow - melt); wt.wet = Math.min(1, wt.wet + melt * 0.6); }
+    if (wt.type === 'rain' || wt.type === 'storm') wt.wet = Math.min(1, wt.wet + 0.0016 * wt.intensity);
+    else wt.wet = Math.max(0, wt.wet - (this.seasonIdx === 1 ? 0.0009 : 0.0004));
     if (wt.type === 'storm' && rng.chance(0.004)) {
       const w = this.world;
       this.lightning(rng.int(0, w.w - 1), rng.int(0, w.h - 1), true);
@@ -532,6 +539,31 @@ export class Game {
     this.sound('thunder', px, py);
     for (const u of this.queryUnits(px, py, 40)) u.damage(this, natural ? 30 : 60, null, 'raio');
     if (rng.chance(natural ? 0.5 : 0.9)) this.ignite(x, y, 200);
+  }
+
+  // ---------- genealogia e histórico ----------
+  // guarda um registro de cada colono (vivo ou morto) para a árvore genealógica
+  recordLineage(u) {
+    const L = this.lineage || (this.lineage = {});
+    const e = L[u.id] || (L[u.id] = { id: u.id });
+    e.name = u.name; e.surname = u.surname; e.race = u.race; e.sex = u.sex; e.born = u.born;
+    e.parents = (u.parents || []).filter(Boolean); e.children = (u.children || []).slice();
+    if (u.partner) e.partner = u.partner;
+    e.chosen = !!u.chosen; e.role = u.role; e.age = Math.floor(u.age);
+    if (u.dead) { e.died = this.dateShort(); e.cause = u.deathCause; }
+  }
+  person(id) { return this.unitById(id) || (this.lineage && this.lineage[id]) || null; }
+  recordHistory() {
+    const k = this.kingdoms.get(this.colonyKid);
+    if (!k) return;
+    const s = k.stock, m = k.members.filter(u => !u.dead);
+    const h = this.history || (this.history = []);
+    h.push({ d: this.day, date: this.dateShort(), pop: m.length, soldiers: m.filter(u => u.role === 'soldier').length,
+      food: Math.round(s.food || 0), wood: Math.round(s.wood || 0), stone: Math.round(s.stone || 0),
+      metal: Math.round((s.iron || 0) + (s.copper || 0) + (s.tin || 0) + (s.silver || 0) + (s.mithril || 0) + (s.adamant || 0)),
+      gold: Math.round(s.gold || 0), mood: m.length ? Math.round(m.reduce((a, u) => a + (u.mood || 0), 0) / m.length) : 0,
+      gear: (k.forged || 0) });
+    if (h.length > 360) h.shift();
   }
 
   // ---------- o Escolhido ----------
@@ -552,6 +584,7 @@ export class Game {
   // ---------- diário ----------
   daily() {
     const g = this;
+    if (this.colonyKid) { this.recordHistory(); for (const u of this.units) if (!u.dead && u.isPerson && u.kingdom === this.colonyKid) this.recordLineage(u); }
     // alguém pede para se juntar à colônia
     if (this.ws && this.colonyKid && this.day > 2 && this.day - (this.lastJoinReq || 0) >= 3 && rng.chance(0.2)) { this.lastJoinReq = this.day; this.emit('joinreq'); }
     // o Escolhido inspira quem está por perto
@@ -600,6 +633,7 @@ export class Game {
     child.look = look;
     child.home = mother.home;
     mother.children.push(child.id); if (father) father.children.push(child.id);
+    if (mother.kingdom === this.colonyKid) { this.recordLineage(mother); if (father) this.recordLineage(father); this.recordLineage(child); }
     mother.addThought('bebe', `Teve um bebê: ${child.name}`, 18, 3, this);
     if (father) father.addThought('bebe', `Teve um bebê: ${child.name}`, 15, 3, this);
     mother.note(this, `Deu à luz ${child.name}`);
@@ -657,6 +691,7 @@ export class Game {
   }
 
   onDeath(u, cause, killer) {
+    if (u.isPerson && this.lineage && this.lineage[u.id]) this.recordLineage(u);
     this.stats.deaths++;
     const g = this;
     if (u.isPerson) {

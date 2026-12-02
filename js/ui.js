@@ -169,6 +169,8 @@ export class UI {
     body.querySelectorAll('[data-tile]').forEach(el => el.addEventListener('click', () => this.app.showTile(+el.dataset.tile)));
     const fb = body.querySelector('#btn-follow');
     if (fb) fb.addEventListener('click', () => { this.follow = this.follow ? null : v.ref; this.render(); });
+    const tb = body.querySelector('#btn-tree'); if (tb) tb.addEventListener('click', () => this.openFamilyTree(v.ref.id));
+    const chb = body.querySelector('#btn-charts'); if (chb) chb.addEventListener('click', () => this.openCharts());
     const cb = body.querySelector('#btn-chosen');
     if (cb) cb.addEventListener('click', () => {
       const u = v.ref, g = this.g;
@@ -270,6 +272,7 @@ export class UI {
       }).join('');
       body = `
         ${partner || children.length ? `<h4>Família</h4><div class="list">${partner ? `<div class="li click" data-unit="${partner.id}"><span>${ico('heart')} ${esc(partner.fullName)}</span><span class="muted">${partner.dead ? 'falecido(a)' : 'cônjuge'}</span></div>` : ''}${children.map(c => `<div class="li click" data-unit="${c.id}"><span>${esc(c.fullName)}</span><span class="muted">${c.dead ? 'falecido(a)' : Math.floor(c.age) + ' anos'}</span></div>`).join('')}</div>` : ''}
+        <div class="btns" style="margin-top:8px"><button class="btn" id="btn-tree">${ico('people')} Árvore genealógica</button></div>
         ${relHtml ? `<h4>Relações</h4><div class="list">${relHtml}</div>` : '<div class="muted" style="margin-top:10px">Ainda sem laços.</div>'}
         ${u.log.length ? `<h4>História</h4><div class="list">${u.log.slice(0, 14).map(l => `<div class="li"><span>${esc(l)}</span></div>`).join('')}</div>` : ''}`;
     }
@@ -369,6 +372,7 @@ export class UI {
         ${this.bar('Força', Math.min(100, k.strength(g) * 4), '#e05a4a', k.strength(g).toFixed(1))}
       </div>
       ${this.stockHtml(k)}
+      ${k.id === this.g.colonyKid && (this.g.history || []).length > 1 ? `<div class="btns"><button class="btn" id="btn-charts">${ico('scroll')} Gráficos do reino</button></div>` : ''}
       <h4>Cidades</h4><div class="list">${k.towns.map(t => `<div class="li click" data-goto="${t.x * TILE},${t.y * TILE}"><span>${ico('house')} ${esc(t.name)}</span><span class="muted">raio ${t.r}</span></div>`).join('')}</div>
       <h4>Construções</h4><div class="chips">${Object.entries(counts).map(([t, n]) => `<span class="chip">${BUILDINGS[t].name} ×${n}</span>`).join('')}</div>
       ${this.armoryHtml(k)}
@@ -483,6 +487,108 @@ export class UI {
   // ---------- menu ----------
   openModal(html) { this.modalLocked = false; $('#modal-card').innerHTML = html; $('#modal').classList.remove('hidden'); }
   closeModal() { this.modalLocked = false; $('#modal').classList.add('hidden'); }
+  // ---------- árvore genealógica ----------
+  openFamilyTree(id) {
+    const g = this.g, P = i => g.person(i);
+    const me = P(id); if (!me) return;
+    const ids = a => [...new Set((a || []).filter(Boolean))];
+    const parents = ids(me.parents);
+    const grand = ids(parents.flatMap(p => P(p)?.parents || []));
+    const all = [...g.units.filter(u => u.isPerson), ...Object.values(g.lineage || {})];
+    const sibs = ids(all.filter(o => o.id !== me.id && parents.length && (o.parents || []).some(p => parents.includes(p))).map(o => o.id));
+    const kids = ids(me.children);
+    const grandkids = ids(kids.flatMap(c => P(c)?.children || []));
+    const partner = me.partner && P(me.partner) ? me.partner : 0;
+    const card = (i, cls = '') => {
+      const p = P(i); if (!p) return '';
+      const live = g.unitById(i) && !g.unitById(i).dead;
+      const e = g.lineage?.[i];
+      const age = live ? Math.floor(g.unitById(i).age) : e?.age;
+      const anos = n => `${n} ano${n === 1 ? '' : 's'}`;
+      const sub = live ? anos(age) : `† ${esc(e?.died || '?')}${age !== undefined ? ` • ${anos(age)}` : ''}`;
+      return `<div class="ft-card ${cls} ${live ? '' : 'dead'} ${p.chosen ? 'chosen' : ''}" data-ft="${i}">${live ? `<canvas width="44" height="44" data-ftc="${i}"></canvas>` : `<i class="ft-grave"></i>`}<b>${esc(p.name)}</b><small>${esc(p.surname || '')}</small><em>${esc(RACE_SING[p.race] || p.race)} • ${sub}</em></div>`;
+    };
+    const row = (label, list, cls) => list.length ? `<div class="ft-label">${label}</div><div class="ft-row">${list.map(i => card(i, cls)).join('')}</div>` : '';
+    const self = `<div class="ft-label">${esc(me.name)} ${partner ? '& cônjuge' : ''}${sibs.length ? ' • irmãos' : ''}</div><div class="ft-row">${card(me.id, 'me')}${partner ? `<span class="ft-heart">${ico('heart')}</span>` + card(partner) : ''}${sibs.length ? '<span class="ft-sep"></span>' + sibs.map(i => card(i, 'sib')).join('') : ''}</div>`;
+    const live = g.unitById(me.id) && !g.unitById(me.id).dead;
+    this.openModal(`<div class="ftree"><h2>Árvore de ${esc(me.name)} ${esc(me.surname || '')}</h2>
+      <div class="muted" style="margin:-4px 0 8px">Toque em alguém para ver a família dele(a)</div>
+      ${row('Avós', grand)}${row('Pais', parents)}${self}${row('Filhos', kids)}${row('Netos', grandkids)}
+      ${!parents.length && !kids.length && !partner && !sibs.length ? '<div class="muted" style="margin:12px 0">Ainda sem família registrada.</div>' : ''}
+      <div class="st-btns">${live ? '<button class="btn" id="ft-sheet">Ver ficha</button>' : ''}<button class="btn primary" id="ft-close">Fechar</button></div></div>`);
+    const mc = $('#modal-card');
+    mc.querySelectorAll('[data-ftc]').forEach(cv => { const u = g.unitById(+cv.dataset.ftc); if (u) chars3d.portrait(cv, specFor(u, g.kingdoms.get(u.kingdom)?.color), { px: 44 }); });
+    mc.querySelectorAll('[data-ft]').forEach(el => el.addEventListener('click', () => { if (+el.dataset.ft !== me.id) this.openFamilyTree(+el.dataset.ft); }));
+    $('#ft-close').onclick = () => this.closeModal();
+    const sb = $('#ft-sheet'); if (sb) sb.onclick = () => { this.closeModal(); this.unitTab = 'social'; this.selectUnit(g.unitById(me.id), true); };
+  }
+
+  // ---------- gráficos do reino (uma série por vez) ----------
+  openCharts(metric = this.chartMetric || 'pop') {
+    this.chartMetric = metric;
+    const M = [['pop', 'População'], ['soldiers', 'Soldados'], ['food', 'Comida'], ['wood', 'Madeira'], ['stone', 'Pedra'], ['metal', 'Metais'], ['gold', 'Ouro'], ['mood', 'Humor médio'], ['gear', 'Itens forjados']];
+    const h = this.g.history || [];
+    const vals = h.map(e => e[metric] ?? 0);
+    const last = vals[vals.length - 1] ?? 0, first = vals[0] ?? 0, peak = Math.max(0, ...vals);
+    const delta = last - first;
+    const name = M.find(m => m[0] === metric)[1];
+    this.openModal(`<div class="charts"><h2>${ico('castle')} Histórico do reino</h2>
+      <div class="filters ch-tabs">${M.map(([id, n]) => `<button data-chm="${id}" class="${id === metric ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="ch-hero"><div><small>${name} agora</small><b>${last}</b></div><div><small>Desde o início</small><b class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta}</b></div><div><small>Recorde</small><b>${peak}</b></div></div>
+      <div class="ch-wrap"><canvas id="chart-cv"></canvas><div id="chart-tip" class="hidden"></div></div>
+      <div class="muted" style="font-size:12px;margin-top:4px">${h.length} dias registrados • toque e arraste no gráfico para ver cada dia</div>
+      <div class="st-btns"><button class="btn primary" id="ch-close">Fechar</button></div></div>`);
+    $('#modal-card').querySelectorAll('[data-chm]').forEach(b => b.addEventListener('click', () => this.openCharts(b.dataset.chm)));
+    $('#ch-close').onclick = () => this.closeModal();
+    this.drawChart($('#chart-cv'), h, metric, name);
+  }
+  drawChart(cv, h, metric, name) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const Wc = cv.parentElement.clientWidth, Hc = 200;
+    cv.width = Wc * dpr; cv.height = Hc * dpr; cv.style.width = Wc + 'px'; cv.style.height = Hc + 'px';
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const pad = { l: 34, r: 10, t: 10, b: 22 };
+    const vals = h.map(e => e[metric] ?? 0);
+    const max = Math.max(1, ...vals);
+    // passo redondo (1, 2, 5 × 10ⁿ) para umas 4 linhas de grade
+    const raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(m => m * mag).find(v => v >= raw);
+    const ticks = Math.ceil(max / step), niceMax = ticks * step;
+    const X = i => pad.l + (Wc - pad.l - pad.r) * (h.length < 2 ? 0.5 : i / (h.length - 1));
+    const Y = v => Hc - pad.b - (Hc - pad.t - pad.b) * (v / niceMax);
+    const draw = (hi = -1) => {
+      ctx.clearRect(0, 0, Wc, Hc);
+      ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#9a907e'; ctx.textAlign = 'right';
+      for (let k = 0; k <= ticks; k++) { const v = step * k, y = Y(v); ctx.strokeStyle = 'rgba(255,240,210,0.07)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad.l, y + 0.5); ctx.lineTo(Wc - pad.r, y + 0.5); ctx.stroke(); ctx.fillText(Math.round(v), pad.l - 6, y + 4); }
+      // anos no eixo x
+      ctx.textAlign = 'center';
+      let lastYear = null;
+      h.forEach((e, i) => { const yr = (e.date || '').split(' ')[0]; if (yr !== lastYear) { lastYear = yr; const x = X(i); ctx.strokeStyle = 'rgba(255,240,210,0.05)'; ctx.beginPath(); ctx.moveTo(x + 0.5, pad.t); ctx.lineTo(x + 0.5, Hc - pad.b); ctx.stroke(); ctx.fillText(yr.replace('A', 'Ano '), Math.min(Wc - 24, Math.max(pad.l + 18, x)), Hc - 6); } });
+      if (h.length < 2) return;
+      // área suave + linha de 2px
+      const gr = ctx.createLinearGradient(0, pad.t, 0, Hc - pad.b); gr.addColorStop(0, 'rgba(224,160,64,0.28)'); gr.addColorStop(1, 'rgba(224,160,64,0)');
+      ctx.beginPath(); ctx.moveTo(X(0), Y(0)); vals.forEach((v, i) => ctx.lineTo(X(i), Y(v))); ctx.lineTo(X(vals.length - 1), Y(0)); ctx.closePath(); ctx.fillStyle = gr; ctx.fill();
+      ctx.beginPath(); vals.forEach((v, i) => i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v))); ctx.strokeStyle = '#e0a040'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+      const li = hi >= 0 ? hi : vals.length - 1;
+      if (hi >= 0) { ctx.strokeStyle = 'rgba(255,240,210,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(hi) + 0.5, pad.t); ctx.lineTo(X(hi) + 0.5, Hc - pad.b); ctx.stroke(); }
+      ctx.fillStyle = '#1c1712'; ctx.beginPath(); ctx.arc(X(li), Y(vals[li]), 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e0a040'; ctx.beginPath(); ctx.arc(X(li), Y(vals[li]), 4, 0, Math.PI * 2); ctx.fill();
+    };
+    draw();
+    const tip = $('#chart-tip');
+    const pick = e => {
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+      const i = Math.max(0, Math.min(h.length - 1, Math.round((x - pad.l) / (Wc - pad.l - pad.r) * (h.length - 1))));
+      draw(i);
+      tip.innerHTML = `<small>${esc(h[i].date || '')}</small><b>${vals[i]}</b> ${esc(name.toLowerCase())}`;
+      tip.classList.remove('hidden');
+      tip.style.left = Math.max(0, Math.min(Wc - tip.offsetWidth, X(i) - tip.offsetWidth / 2)) + 'px';
+      tip.style.top = Math.max(0, Y(vals[i]) - 46) + 'px';
+    };
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pick(e); });
+    cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) pick(e); });
+    cv.addEventListener('pointerleave', () => { tip.classList.add('hidden'); draw(); });
+  }
+
   // carta de história: texto, retratos 3D dos envolvidos e botões de escolha
   openStory({ title, kicker = '', html, units = [], buttons = [], locked = false }) {
     const card = u => `<div class="st-unit"><canvas width="64" height="64" data-su="${u.id}"></canvas><b>${esc(u.name)}</b><small>${esc(RACE_SING[u.race] || u.race)} • ${Math.floor(u.age)} anos</small>${(u.traits || []).length ? `<em>${u.traits.slice(0, 2).map(t => esc(TRAITS[t]?.name || t)).join(', ')}</em>` : ''}</div>`;
