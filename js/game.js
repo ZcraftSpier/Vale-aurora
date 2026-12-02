@@ -717,7 +717,7 @@ export class Game {
     if (u.isPerson) {
       this.sound('hit', u.x, u.y);
       const k = this.kingdoms.get(u.kingdom);
-      const causes = { flecha: 'abatido(a) por flechas', combate: killer ? `morto(a) por ${killer.fullName}` : 'morto(a) em combate', fome: 'morreu de fome', 'doença': 'morreu de doença', fogo: 'morreu queimado(a)', raio: 'atingido(a) por um raio', velhice: 'morreu de velhice', meteoro: 'esmagado(a) por um meteoro', lava: 'derretido(a) na lava', divino: 'fulminado(a) pelos deuses', afogado: 'afogou-se', veneno: 'morreu envenenado(a)' };
+      const causes = { flecha: 'abatido(a) por flechas', combate: killer ? `morto(a) por ${killer.fullName}` : 'morto(a) em combate', fome: 'morreu de fome', 'doença': 'morreu de doença', fogo: 'morreu queimado(a)', raio: 'atingido(a) por um raio', velhice: 'morreu de velhice', meteoro: 'esmagado(a) por um meteoro', lava: 'derretido(a) na lava', divino: 'fulminado(a) pelos deuses', afogado: 'afogou-se', veneno: 'morreu envenenado(a)', magia: killer ? `fulminado(a) pela magia de ${killer.fullName}` : 'morto(a) por magia' };
       const important = u.role === 'king' || cause === 'velhice' || cause === 'fome' || !killer || (killer && killer.isPerson && killer.kingdom >= 0 && killer.kingdom === u.kingdom);
       if (u.race !== 'zombie' && (important || rng.chance(0.4))) this.log(`${u.fullName}${k ? ` (${k.name})` : ''} ${causes[cause] || 'morreu'}, aos ${Math.floor(u.age)} anos`, u.role === 'king' ? 'royal' : 'death', { x: u.x, y: u.y }, u.id);
       // luto

@@ -162,7 +162,7 @@ const JOIN = [
     id: 'erudito', w: 1,
     make(g, k) {
       const race = rng.pick(PLAYABLE), u = person(g, race, rng.int(40, race === 'elf' || race === 'dwarf' ? 160 : 60));
-      u.traits = ['devoto']; u.skills.social = rng.int(6, 10); u.arcane = true;
+      u.traits = ['devoto']; u.skills.social = rng.int(6, 10); u.arcane = true; if (!u.genes.dons.includes('arcano')) u.genes.dons.push('arcano'); u.skills.magia = 3;
       return { us: [u], title: 'Um(a) estudioso(a) das artes arcanas', text: `${u.fullName}, ${ao(u, 'um velho', 'uma velha')} ${raceWord(u)} com um cajado cheio de runas, pede para estudar os cristais destas terras. <i>"Há magia antiga dormindo neste vale. Posso ensinar seu povo a despertá-la... um dia."</i>`, onAccept: () => tell(g, u, 'Estudioso(a) arcano(a) em busca de cristais'), accept: 'Aceitar', refuse: 'Recusar' };
     },
   },

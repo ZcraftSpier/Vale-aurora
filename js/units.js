@@ -5,6 +5,7 @@ import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
 import { nemesisHit } from './legends.js';
 import { baseGenes, gStat, hasDon } from './genes.js';
+import { combatCast, supportCast, manaTick, enchantOnHit, becomeMage, applyEnchant, enchantable, isApt, maxMana, SCHOOLS } from './magic.js';
 import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear, partInfo, partLabel, wearItem, recordKill, recordGuard, itemHist, unequip, MATERIALS } from './items.js';
 
 let NEXT_ID = 1;
@@ -72,6 +73,7 @@ export class Unit {
     this.genes = o.genes || baseGenes(race, this.look, this.id);
     const life = RACES[race]?.life || [60, 80];
     this.lifespan = o.lifespan || (o.genes ? (55 + rng.next() * 25) * o.genes.life : life[0] + rng.next() * (life[1] - life[0]));
+    if (!o.skills?.magia) this.skills.magia = hasDon(this, 'arcano') ? rng.int(0, 2) : 0;
     if (!o.genes && !o.skills) { if (hasDon(this, 'forja')) this.skills.forja = Math.min(20, this.skills.forja + 4); if (hasDon(this, 'visao')) this.skills['mineração'] = Math.min(20, this.skills['mineração'] + 3); }
     this.gear = o.gear || null;
     this.baseHp = Math.round(40 * gStat(this, 'str') * (this.traits.includes('robusto') ? 1.4 : this.traits.includes('fragil') ? 0.7 : 1));
@@ -172,6 +174,7 @@ export class Unit {
     if (run) s *= 1.65;
     if (this.hp < this.maxHp * 0.3) s *= 0.75;
     if (this.disease > 0) s *= 0.8;
+    if (this.slowUntil > (g.tick || 0)) s *= 0.55;
     if (this.chosen) s *= 1.3;
     if (!this.fly) { const c = g.world.moveCost(this.tileIndex(g.world)); s /= Math.max(0.75, Math.sqrt(c || 1)); }
     return s * this.speedMul;
@@ -254,6 +257,8 @@ export class Unit {
       }
     }
     if (this.blessed > 0) this.blessed--;
+    if (this.mage) manaTick(g, this, this.job && this.job.type === 'study' && this.job.stage === 2);
+    if (this.burn > 0) { this.burn--; if (g.tick % 8 === 0) { this.damage(g, 0.9, null, 'fogo'); g.fx.ember(this.x + rng.range(-5, 5), this.y - rng.range(6, 24)); } }
     if (this.chosen && g.tick % 7 === 0) g.fx.add({ x: this.x + rng.range(-7, 7), y: this.y - rng.range(0, 30), vx: 0, vy: -rng.range(0.2, 0.6), g: 0, life: 36, max: 36, c: rng.pick(['#ffe14a', '#fff6c0']), s: 1.3, glow: true });
     if (this.race === 'zombie' && g.tick % 10 === 0) this.damage(g, 0.12, null, 'decomposição');
     if (this.hp < this.maxHp && this.food > 20 && g.tick - this.lastAttackT > 200) this.hp = Math.min(this.maxHp, this.hp + (sleeping ? 0.05 : 0.012) * (this.chosen ? 6 : 1) * (hasDon(this, 'regen') ? 3 : 1));
@@ -267,6 +272,7 @@ export class Unit {
   personAI(g) {
     // em pânico / combate
     if ((g.tick + this.id) % 10 === 0) this.scanThreats(g);
+    if (this.mage && (g.tick + this.id) % 15 === 0) supportCast(g, this);
     // necessidades urgentes interrompem o trabalho
     if ((g.tick + this.id) % 20 === 0 && this.race !== 'zombie' && this.job?.type !== 'leave') {
       const jt = this.job?.type;
@@ -466,6 +472,7 @@ export class Unit {
       if (blocked) { o._wear(g, 'shield', 0.9); o._fame(g, o.equip?.shield, recordGuard(o.equip?.shield, g.dateShort())); }
       else if (dmg > 0) for (const sl of ['armor', 'helmet']) { const it = o.equip?.[sl]; if (!it) continue; o._wear(g, sl, dmg * (sl === 'armor' ? 0.07 : 0.04)); o._fame(g, o.equip?.[sl], recordGuard(o.equip?.[sl], g.dateShort())); }
     }
+    if (dmg > 0 && this.isPerson) dmg *= enchantOnHit(g, this, o, dmg);
     if (dmg > 0) o.damage(g, dmg, this, 'combate');
     g.emit('hit', { a: this, o, dmg, crit, blocked, evaded, killed: o.dead });
     if (this.isPerson) this.gainXp('combate', 0.04);
@@ -660,6 +667,38 @@ export const JOBS = {
     }
     return ++j.t > 2400;
   },
+  study(u, g, j) { // estudo na Torre Arcana
+    const b = g.buildings.get(j.b), k = g.kingdoms.get(u.kingdom);
+    if (!b || !b.done || !k) return true;
+    if (j.stage === 0) { j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1; j.t = 0; }
+    if (j.stage === 1) { const r = u.walkTo(g, j.spot, false, true); if (r === 'fail') return true; if (r !== 'arrived') return false; j.stage = 2; }
+    u.faceTo((b.x + 1) * TILE, (b.y + b.h) * TILE);
+    if (u.lock <= 0 && rng.chance(0.03)) u.setAnim('cast', 520);
+    if (g.tick % 9 === 0) { const col = u.mage ? SCHOOLS[u.mage.school].color : '#b49aff'; g.fx.add({ x: u.x + rng.range(-8, 8), y: u.y - rng.range(10, 30), vx: 0, vy: -0.5, g: 0, life: 30, max: 30, c: col, s: 1.4, glow: true }); }
+    if (++j.t < 260) return false;
+    const crystal = (k.stock.arcane || 0) >= 0.5;
+    if (crystal) k.stock.arcane -= 0.5;
+    u.gainXp('magia', (crystal ? 1 : 0.4) / (1 + (u.skills.magia || 0) / 14));
+    u.addThought('estudo', 'Estudou os mistérios arcanos', 4, 1, g);
+    if (!u.mage && (u.skills.magia || 0) >= 3) becomeMage(g, u);
+    return true;
+  },
+  enchant(u, g, j) { // mago encantando uma peça
+    const b = g.buildings.get(j.b), k = g.kingdoms.get(u.kingdom);
+    if (!b || !b.done || !k || !u.mage) return true;
+    if (j.stage === 0) { j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1; j.t = 0; }
+    if (j.stage === 1) { const r = u.walkTo(g, j.spot, false, true); if (r === 'fail') return true; if (r !== 'arrived') return false; j.stage = 2; }
+    if (u.lock <= 0) u.setAnim('cast', 520);
+    if (g.tick % 5 === 0) { const S = SCHOOLS[u.mage.school]; g.fx.add({ x: u.x + rng.range(-12, 12), y: u.y - rng.range(4, 34), vx: 0, vy: -0.7, g: 0, life: 26, max: 26, c: rng.pick([S.color, S.glow]), s: 1.6, glow: true }); }
+    if (++j.t < 320) return false;
+    const owner = g.unitById(j.owner);
+    const it = owner && Object.values(owner.equip || {}).find(x => x.id === j.item);
+    if (!it || it.ench || (k.stock.arcane || 0) < 2 || u.mage.mana < 40) return true;
+    k.stock.arcane -= 2; u.mage.mana -= 40;
+    applyEnchant(g, u, it, owner);
+    u.gainXp('magia', 0.2);
+    return true;
+  },
   repair(u, g, j) { // ferreiro consertando uma peça gasta ou quebrada
     const b = g.buildings.get(j.b), k = g.kingdoms.get(u.kingdom);
     if (!b || !b.done || !k) { u.tool = null; return true; }
@@ -798,6 +837,7 @@ export const JOBS = {
     if (u.isPerson && u.hp < u.maxHp * (u.has('corajoso') ? 0.08 : u.has('covarde') ? 0.5 : 0.22) && u.race !== 'zombie') { u.startFlee(g, o.x, o.y); return false; }
     const d2 = (o.x - u.x) ** 2 + (o.y - u.y) ** 2;
     if (d2 > (SIGHT * 2.2) ** 2 && !j.hunt && !j.persist) return true;
+    if (u.mage && combatCast(g, u, o)) return false;
     if (u.canReach(o)) {
       u.stop();
       if (u.isPerson && u.lock <= 0) u.setAnim(u.gear?.weapon ? 'cidle' : 'idle');

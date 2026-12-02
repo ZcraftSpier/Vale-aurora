@@ -1,5 +1,6 @@
 // Reinos, cidades e construções: economia, planejamento urbano, diplomacia e guerra.
 import { TILE, BUILDINGS, O, T, DAY_TICKS, isTree, isWater, RES_NAMES, ORES } from './config.js';
+import { isApt, enchantable } from './magic.js';
 const RES_OBJ = {}; for (const [o, v] of Object.entries(ORES)) RES_OBJ[v.res] = +o;
 import { rng, makePlace, makeKingdomName, KINGDOM_COLORS, clamp } from './util.js';
 import { makeItem, BASES, MATERIALS, itemPower, equipItem, stats, rollRarity, starterItem, SLOTS, pickParts, PARTS } from './items.js';
@@ -400,6 +401,7 @@ export class Kingdom {
     const farms = count('farm');
     const civilians = this.members.filter(u => u.role !== 'soldier').length;
     if (farms < Math.ceil(this.pop / 4) && g.seasonIdx !== 3 && sites.filter(b => b.type === 'farm').length === 0 && tryBuild('farm')) return;
+    if (this.pop >= 6 && count('arcane') === 0 && this.members.some(m => isApt(m) && !m.isChild) && (s.arcane || 0) >= 3 && tryBuild('arcane')) return;
     if (beds < this.pop + 1 && tryBuild('house')) return;
     if (count('storage') < this.towns.length && this.pop >= 5 && tryBuild('storage')) return;
     if (this.pop >= 10 && count('barracks') === 0 && tryBuild('barracks')) return;
@@ -481,6 +483,12 @@ export class Kingdom {
     const town = this.townOf(u) || this.capital;
     const s = this.stock;
     const opts = [];
+    // magos e aprendizes
+    const tower = this.findBuilding('arcane');
+    if (tower && isApt(u) && !u.isChild) {
+      if (u.mage && (s.arcane || 0) >= 2 && u.mage.mana >= 40 && rng.chance(0.35)) { const c = enchantable(this)[0]; if (c) return { type: 'enchant', b: tower.id, item: c.it.id, owner: c.u.id, status: `Encantando ${c.it.name}` }; }
+      if ((u.skills.magia || 0) < 20 && rng.chance(u.mage ? 0.35 : 0.55)) return { type: 'study', b: tower.id, status: u.mage ? 'Estudando feitiços na Torre Arcana' : 'Aprendiz na Torre Arcana' };
+    }
     if (u.id === this.smith) {
       const smithy = this.findBuilding('smithy');
       const fix = smithy && this.repairPlan(g, u);

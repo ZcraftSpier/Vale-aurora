@@ -49,6 +49,13 @@ export class FX {
     for (const p of this.p) {
       p.life--;
       if (p.u) continue;
+      if (p.proj) { // projétil mágico: voa até o alvo e dispara o efeito
+        const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+        if (d <= p.sp) { p.life = 0; p.hit && p.hit(); continue; }
+        p.x += dx / d * p.sp; p.y += dy / d * p.sp;
+        if (p.life % 2 === 0) this.add({ x: p.x, y: p.y, vx: rng.range(-0.3, 0.3), vy: rng.range(-0.3, 0.3), g: 0, life: 14, max: 14, c: p.c, s: p.s * 0.6, glow: true });
+        continue;
+      }
       p.x += p.vx || 0; p.y += p.vy || 0; p.vy = (p.vy || 0) + (p.g || 0); if (p.num) p.vx *= 0.92;
       if (p.smoke) { p.s += 0.04; }
     }

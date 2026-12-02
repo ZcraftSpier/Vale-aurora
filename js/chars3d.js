@@ -5,6 +5,7 @@ import { makeCharacter } from './proto3d.js';
 import { BASES, MATERIALS } from './items.js';
 import { animDuration } from './anims.js';
 import { SKINS, genesOf } from './genes.js';
+const MAGE = { fogo: ['#8a2a1a', '#ff7a2a'], gelo: ['#2a4a8a', '#9ee0ff'], vida: ['#e8e0c8', '#ffe14a'], raio: ['#3a2a6a', '#c0a0ff'] };
 
 const PHI = 40 * Math.PI / 180;           // inclinação da câmera
 const SIN = Math.sin(PHI), COS = Math.cos(PHI);
@@ -41,6 +42,12 @@ export function specFor(u, kingdomColor) {
   else if (eq.weapon) spec.weapon = { base: eq.weapon.base, material: eq.weapon.material, rarity: eq.weapon.rarity, parts: eq.weapon.parts };
   else if (u.gear && u.gear.weapon) spec.weapon = { base: SPRITE_BASE[u.gear.weapon] || 'espada', material: TIER_MAT[u.gear.wv || 1] || 'ferro', rarity: 0 };
   if (!u.tool && eq.shield) spec.shield = { base: eq.shield.base, material: eq.shield.material, parts: eq.shield.parts };
+  if (u.mage && MAGE[u.mage.school]) {
+    const [robe, glow] = MAGE[u.mage.school];
+    if (!spec.armor) spec.cloth = robe;
+    if (!spec.helmet) spec.wizHat = robe;
+    if (!spec.weapon) spec.staff = glow;
+  }
   if (kingdomColor && (u.role === 'soldier' || u.role === 'king') && spec.armor && spec.armor.base !== 'gibao') spec.tabard = kingdomColor;
   if (u.role === 'king') spec.crown = true;
   return spec;
@@ -109,6 +116,7 @@ function pose(m, u, t) {
     case 'hit': { const k = 1 - out(at / 0.26); lean = -0.5 * k; headX = -0.4 * k; alz = -0.6 * k; arz = 0.6 * k; alx = -0.3 * k; arx = -0.3 * k; by = 0.05 * k; break; }
     case 'parry': { const k = out(at / 0.12); guard(); arx = -2.3 * k; arz = -0.9 * k; alx = -1.55 * k; alz = 0.15; lean = -0.2 * k; lunge = -4 * k; lx = -0.3 * k; rx = 0.35 * k; break; }
     case 'evade': { const k = Math.sin(Math.min(1, at / 0.32) * Math.PI); side = 8 * k; twist = 0.8 * k; lean = -0.15 * k; by = 0.12 * k; lx = -0.5 * k; rx = 0.5 * k; alz = -0.5 * k; arz = 0.5 * k; break; }
+    case 'cast': { const k = Math.sin(Math.min(1, at / 0.5) * Math.PI); alx = -2.7 * k; arx = -2.9 * k; alz = -0.35 * k; arz = 0.35 * k; lean = -0.12 * k; by = 0.04 * k; break; }
     case 'sleep': lay = 1; break;
     case 'dead': { const p = at / 0.6; lay = bounce(p); spin = (1 - out(p)) * 0.9; alz = -0.9 * out(p); arz = 0.9 * out(p); lx = 0.3 * out(p); rx = -0.2 * out(p); headX = -0.3 * out(p); break; }
     default: by = Math.sin(t * 2 + d.phase) * 0.008; alx = Math.sin(t * 2 + d.phase) * 0.04; arx = -alx; headY = Math.sin(t * 0.6 + d.phase) * 0.3;

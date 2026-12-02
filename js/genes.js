@@ -34,6 +34,7 @@ export const DONS = {
   frio: { name: 'Sangue frio', desc: 'Lento no inverno, ágil no verão' },
   imune: { name: 'Sangue resistente', desc: 'Imune a doenças' },
   visao: { name: 'Olhos de minerador', desc: 'Minera 30% mais rápido' },
+  arcano: { name: 'Sangue arcano', desc: 'Pode aprender magia na Torre Arcana' },
 };
 // genomas-base
 const BASE = {
@@ -55,7 +56,9 @@ export function baseGenes(race, look, id = 0) {
   const B = BASE[race] || BASE.human;
   const sk = SKINS[race] || SKINS.human;
   const skin = race === 'human' || race === 'elf' || race === 'dwarf' ? sk[((look && look.body) || 0) % sk.length] : sk[(id * 7 + 3) % sk.length];
-  return { ...B, dons: B.dons.slice(), skin, eye: EYES[race] || EYES.human, crest: CRESTS[id % CRESTS.length], blood: { [race === 'bandit' ? 'human' : race]: 1 } };
+  const dons = B.dons.slice();
+  if (race !== 'zombie' && race !== 'bandit' && rng.chance(race === 'elf' ? 0.3 : race === 'lizard' ? 0.12 : 0.08)) dons.push('arcano');
+  return { ...B, dons, skin, eye: EYES[race] || EYES.human, crest: CRESTS[id % CRESTS.length], blood: { [race === 'bandit' ? 'human' : race]: 1 } };
 }
 export function genesOf(u) {
   if (!u.genes) u.genes = baseGenes(u.race, u.look, u.id);

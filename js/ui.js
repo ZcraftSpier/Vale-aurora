@@ -1,4 +1,5 @@
 import { lineageName, bloodText, DONS } from './genes.js';
+import { SCHOOLS, SPELLS, ENCH, maxMana, knownSpells, isApt } from './magic.js';
 // Interface: barras, gaveta de poderes, painéis de inspeção, reinos e crônica.
 import { POWERS, CATS } from './powers.js';
 import { TILE, TRAITS, SKILLS, SKILL_LABEL, RACES, TILE_NAMES, OBJ_NAMES, RES_ICON, RES_NAMES, BUILDINGS, DAY_TICKS } from './config.js';
@@ -246,6 +247,7 @@ export class UI {
         ${u.backstory ? `<div class="backstory">${ico('scroll')} ${esc(u.backstory)}</div>` : ''}
         ${u.chosen ? this.chosenJourneyHtml(u) : ''}
         ${u.chosen ? `<h4>Bênçãos do Escolhido</h4><div class="chips chosen-perks">${['Dano ×2,4', 'Dano recebido −60%', `+${90 + lvl * 6} de vida`, 'Cura 6× mais rápido', 'Não morre de velhice', 'Imune a doenças', 'Fome e fogo quase não ferem', 'Proteção divina contra a morte' + (this.g.tick - (u.wardT ?? -1e9) > DAY_TICKS * 2 ? ' (pronta)' : ' (recarregando)'), 'XP em dobro', '+30% de velocidade', 'Nunca foge', 'Inspira aliados próximos'].map(t => `<span class="chip">${t}</span>`).join('')}</div>` : ''}
+        ${isApt(u) ? this.magicHtml(u) : ''}
         ${u.genes && u.race !== 'zombie' ? `<h4>Linhagem</h4><div class="lineage"><div class="lg-blood">${this.bloodBar(u)}<small>${esc(bloodText(u))}</small></div>${u.genes.dons.length ? `<div class="chips">${u.genes.dons.map(d => `<span class="chip don ${d === u.genes.mutation ? 'mut' : ''}" title="${esc(DONS[d]?.desc || '')}">${esc(DONS[d]?.name || d)}${d === u.genes.mutation ? ' ✧' : ''}</span>`).join('')}</div>` : ''}</div>` : ''}
         ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
         ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}`;
@@ -303,6 +305,7 @@ export class UI {
       <div class="tt-sep"></div>
       ${line('swords', it.atk, 'Ataque')}${line('shield', it.def, 'Defesa')}${line('heart', it.hp, 'Vida')}
       ${(it.parts || []).length ? `<div class="tt-parts">${it.parts.map(p => { const I = partInfo(it.base, p); return I ? `<div><span>${esc(I.def.name)}</span><b>${esc(partLabel(it.base, p))}</b></div>` : ''; }).join('')}</div>` : ''}
+      ${it.ench ? `<div class="tt-ench" style="--ec:${SCHOOLS[it.ench.s].color}">✦ Encantamento ${esc(it.ench.name)} <small>${esc(it.slot === 'weapon' ? ENCH[it.ench.s].wdesc : ENCH[it.ench.s].adesc)}</small></div>` : ''}
       <div class="tt-q">Qualidade ${'<i class="on"></i>'.repeat(stars)}${'<i></i>'.repeat(5 - stars)}</div>
       <div class="tt-dur ${it.broken ? 'broken' : (it.dur ?? 100) < 50 ? 'low' : ''}"><span>${it.broken ? 'QUEBRADO — precisa de reparo' : 'Integridade'}</span><div class="bar"><b style="width:${it.broken ? 0 : Math.round(it.dur ?? 100)}%"></b></div><em>${it.broken ? '' : Math.round(it.dur ?? 100) + '%'}</em></div>
       ${it.kills || it.guards ? `<div class="tt-fame">${it.kills ? `${ico('skull')} <b>${it.kills}</b> abate${it.kills > 1 ? 's' : ''}` : ''}${it.guards ? ` ${ico('shield')} <b>${it.guards}</b> golpes aguentados` : ''}</div>` : ''}
@@ -339,7 +342,8 @@ export class UI {
       ${b.def.beds ? `<div class="muted">Camas: ${residents.length}/${b.def.beds}</div>` : ''}
       ${residents.length ? `<h4>Moradores</h4><div class="list">${residents.map(u => `<div class="li click" data-unit="${u.id}"><span>${u.role === 'king' ? ico('crown') + ' ' : ''}${esc(u.fullName)}</span><span class="muted">${Math.floor(u.age)} anos</span></div>`).join('')}</div>` : ''}
       ${(b.type === 'hall' || b.type === 'storage') && k ? `<h4>Estoque do reino</h4>${this.stockHtml(k)}` : ''}
-      ${b.type === 'smithy' && k ? this.armoryHtml(k) : ''}`];
+      ${b.type === 'smithy' && k ? this.armoryHtml(k) : ''}
+      ${b.type === 'arcane' && k ? `<h4>Magos e aprendizes</h4><div class="list">${k.members.filter(m => isApt(m) && !m.isChild).map(m => `<div class="li click" data-unit="${m.id}"><span>${m.mage ? '✦ ' : ''}${esc(m.fullName)}</span><span class="muted">${m.mage ? SCHOOLS[m.mage.school].name : 'aprendiz'} • magia ${Math.floor(m.skills.magia || 0)}</span></div>`).join('') || '<div class="muted">Ninguém com sangue arcano.</div>'}</div><div class="muted" style="margin-top:4px">Cristais arcanos: ${Math.floor(k.stock.arcane || 0)}</div>` : ''}`];
   }
   stockHtml(k) {
     return `<div class="stock">${['food', 'wood', 'stone', 'iron', 'gold', 'copper', 'tin', 'coal', 'silver', 'gems', 'mithril', 'adamant', 'arcane'].filter(r => ['food', 'wood', 'stone', 'iron', 'gold'].includes(r) || (k.stock[r] || 0) >= 1).map(r => `<div title="${RES_NAMES[r]}">${ico(RES_ICON[r])}<b>${Math.floor(k.stock[r] || 0)}</b></div>`).join('')}</div>`;
@@ -490,6 +494,15 @@ export class UI {
   // ---------- menu ----------
   openModal(html) { this.modalLocked = false; $('#modal-card').innerHTML = html; $('#modal').classList.remove('hidden'); }
   closeModal() { this.modalLocked = false; $('#modal').classList.add('hidden'); }
+  magicHtml(u) {
+    if (!u.mage) return `<h4>Magia</h4><div class="magic apprentice"><b>${u.skills.magia >= 1 ? 'Aprendiz arcano' : 'Sangue arcano adormecido'}</b><small>${this.g.kingdoms.get(u.kingdom)?.findBuilding('arcane') ? `Estudando na Torre Arcana • magia ${Math.floor(u.skills.magia || 0)}/3 para despertar` : 'Precisa de uma Torre Arcana (pedra, madeira e 3 cristais arcanos)'}</small></div>`;
+    const S = SCHOOLS[u.mage.school], mm = maxMana(u), known = knownSpells(u);
+    return `<h4>Magia</h4><div class="magic" style="--mc:${S.color}">
+      <div class="mg-h"><b>${esc(S.mage[u.sex === 'f' ? 1 : 0])}</b><small>${S.name} • magia ${Math.floor(u.skills.magia || 0)}</small></div>
+      <div class="mg-mana"><span>Mana</span><div class="bar"><b style="width:${Math.round(u.mage.mana / mm * 100)}%"></b></div><em>${Math.floor(u.mage.mana)}/${mm}</em></div>
+      <div class="mg-spells">${Object.entries(SPELLS).filter(([, s]) => s.school === u.mage.school).map(([k, s]) => `<span class="${known.includes(k) ? 'on' : ''}">${esc(s.name)}<small>${known.includes(k) ? `${s.mana} mana` : `magia ${s.min}`}</small></span>`).join('')}</div>
+    </div>`;
+  }
   bloodBar(u) {
     const COL = { human: '#e0b070', elf: '#9be3b0', orc: '#6c9b3a', dwarf: '#c08a5a', lizard: '#4aa0a0', zombie: '#7f998e' };
     return `<div class="lg-bar">${Object.entries(u.genes.blood).sort((a, b) => b[1] - a[1]).map(([r, v]) => `<b style="width:${v * 100}%;background:${COL[r] || '#999'}"></b>`).join('')}</div>`;

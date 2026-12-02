@@ -57,6 +57,7 @@ export const BUILDINGS = {
   tavern:   { name: 'Taverna',       w: 4, h: 2, cost: { wood: 35, stone: 10 },  work: 170, hp: 260 },
   temple:   { name: 'Templo',        w: 3, h: 3, cost: { stone: 40, gold: 2 },   work: 240, hp: 380 },
   tower:    { name: 'Torre de Vigia',w: 2, h: 2, cost: { wood: 10, stone: 30 },  work: 150, hp: 400 },
+  arcane:   { name: 'Torre Arcana',  w: 2, h: 2, cost: { wood: 20, stone: 35, arcane: 3 }, work: 200, hp: 420 },
 };
 
 export const RACES = {
@@ -69,8 +70,8 @@ export const RACES = {
   bandit: { name: 'Bandidos', life: [55, 75], speed: 1, str: 1, fert: 0 },
 };
 
-export const SKILLS = ['combate', 'construção', 'corte', 'mineração', 'agricultura', 'caça', 'social', 'forja'];
-export const SKILL_LABEL = { combate: 'Combate', 'construção': 'Construção', corte: 'Lenhador', 'mineração': 'Mineração', agricultura: 'Agricultura', 'caça': 'Caça', social: 'Social', forja: 'Ferraria' };
+export const SKILLS = ['combate', 'construção', 'corte', 'mineração', 'agricultura', 'caça', 'social', 'forja', 'magia'];
+export const SKILL_LABEL = { combate: 'Combate', 'construção': 'Construção', corte: 'Lenhador', 'mineração': 'Mineração', magia: 'Magia', agricultura: 'Agricultura', 'caça': 'Caça', social: 'Social', forja: 'Ferraria' };
 
 export const TRAITS = {
   trabalhador: { name: 'Trabalhador', desc: '+30% velocidade de trabalho', opp: 'preguicoso' },

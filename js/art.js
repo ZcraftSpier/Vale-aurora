@@ -338,7 +338,7 @@ export class BuildingArt {
     return c;
   }
   // altura extra acima da pegada (telhados, torres)
-  static extra(type) { return { tower: 64, temple: 56, hall: 44, storage: 22, house: 34, barracks: 36, smithy: 34, tavern: 34, farm: 0 }[type] ?? 32; }
+  static extra(type) { return { arcane: 74, tower: 64, temple: 56, hall: 44, storage: 22, house: 34, barracks: 36, smithy: 34, tavern: 34, farm: 0 }[type] ?? 32; }
   _make(type, race, color, stage, snow) {
     const def = BUILDINGS[type];
     const W = def.w * TILE, H = def.h * TILE, EX = BuildingArt.extra(type);
@@ -348,7 +348,7 @@ export class BuildingArt {
     const r = new RNG(type.length * 31 + race.length * 7);
     const isOrc = race === 'orc' || race === 'zombie', isElf = race === 'elf', isDwarf = race === 'dwarf', isLiz = race === 'lizard';
     // anões constroem tudo em pedra escura; o povo-lagarto usa barro e junco
-    const stone = isDwarf || ['hall', 'barracks', 'temple', 'tower', 'smithy'].includes(type);
+    const stone = isDwarf || ['hall', 'barracks', 'temple', 'tower', 'smithy', 'arcane'].includes(type);
     const wall = isDwarf ? ['#3e3a38', '#56504c', '#6e6660', '#8a817a'] : isLiz ? ['#5a4a2e', '#76603a', '#8e7646', '#a68c58']
       : stone ? (isOrc ? ['#3e3024', '#4a3a2c', '#5e4a38', '#6f5a44'] : ['#5c6067', '#7d7f86', '#94969c', '#b0b2b8'])
       : isOrc ? ['#3a2618', '#4a3020', '#5e3e28', '#704c32'] : isElf ? ['#9a7e52', '#b99a68', '#cbb07c', '#dcc596'] : ['#b8a888', '#d8c8a8', '#e6d8bc', '#f1e7d2'];
@@ -403,7 +403,7 @@ export class BuildingArt {
     }
     // ---- telhado ----
     const roofTop = type === 'tower' ? 0 : 0, roofBot = wy + 2;
-    if (type === 'tower') {
+    if (type === 'tower' || type === 'arcane') {
       // torre: corpo alto de pedra com ameias
       px(4, 10, wall[2], W - 8, wy);
       for (let y = 14; y < wy + 2; y += 6) { px(4, y, wall[0], W - 8, 1); for (let x = 4 + ((y >> 1) % 2) * 6; x < W - 4; x += 12) px(x, y + 1, wall[1], 1, 5); }
@@ -411,7 +411,13 @@ export class BuildingArt {
       px(2, 10, wall[0], W - 4, 3);
       px(W / 2 - 4, 22, '#1a1c22', 8, 12); px(W / 2 - 3, 21, '#1a1c22', 6, 1);
       px(W / 2 - 4, wy + 14, '#1a1c22', 8, 12);
-      px(W - 10, 0, '#4a2e1a', 2, 14); px(W - 8, 1, color, 8, 6); px(W - 8, 1, shade(color, 1.3), 8, 2);
+      if (type === 'arcane') {
+        // telhado cônico violeta, cristal flutuante e janelas brilhando
+        for (let y = 0; y < 14; y++) { const hw = 3 + y * 1.25; px(W / 2 - hw, y + 7, y % 4 === 3 ? '#3a2a6a' : '#5a3a9a', hw * 2, 1); px(W / 2 - hw, y + 7, '#7a5ac0', 2, 1); }
+        px(W / 2 - 2, 0, '#c0a0ff', 4, 6); px(W / 2 - 1, 0, '#ffffff', 2, 2); px(W / 2 - 3, 2, '#8a6ae0', 6, 2);
+        px(W / 2 - 4, 22, '#b49aff', 8, 12); px(W / 2 - 3, 23, '#e8dcff', 2, 4); px(W / 2 + 1, 27, '#e8dcff', 2, 4);
+        for (const [x, y] of [[8, 30], [W - 12, 40], [10, 50]]) { px(x, y, '#c0a0ff', 2, 2); }
+      } else { px(W - 10, 0, '#4a2e1a', 2, 14); px(W - 8, 1, color, 8, 6); px(W - 8, 1, shade(color, 1.3), 8, 2); }
     } else {
       const roofH = roofBot - roofTop;
       for (let y = roofTop; y < roofBot; y++) {
@@ -434,8 +440,8 @@ export class BuildingArt {
       if (isElf) { for (let x = 4; x < W - 4; x += 9) { px(x, roofTop + 3 + (x % 5), '#4a9a40', 4, 3); px(x + 1, roofTop + 3 + (x % 5), '#7cd06a', 2, 1); } }
       if (type === 'storage') { px(0, roofTop + 2, roof[2], W, 2); }
     }
-    if (snow && type !== 'tower') for (let x = 1; x < W - 1; x++) if (r.next() < 0.9) px(x, roofTop + (x % 5 === 0 ? 2 : 0), '#f4f8fb', 1, r.int(3, 6));
-    if (snow && type === 'tower') for (let x = 2; x < W - 2; x += 10) px(x, 2, '#f4f8fb', 6, 2);
+    if (snow && type !== 'tower' && type !== 'arcane') for (let x = 1; x < W - 1; x++) if (r.next() < 0.9) px(x, roofTop + (x % 5 === 0 ? 2 : 0), '#f4f8fb', 1, r.int(3, 6));
+    if (snow && (type === 'tower' || type === 'arcane')) for (let x = 2; x < W - 2; x += 10) px(x, 2, '#f4f8fb', 6, 2);
     // ---- porta ----
     const doorW = type === 'hall' || type === 'barracks' || type === 'temple' ? 18 : 14;
     const dx = Math.floor(W / 2 - doorW / 2);
@@ -451,7 +457,7 @@ export class BuildingArt {
       px(x - 1, y - 1, beam, 12, 12); px(x, y, '#1f2b45', 10, 10); px(x + 1, y + 1, '#3d5a8a', 4, 4); px(x + 5, y + 5, '#2b3f66', 4, 4);
       px(x + 4, y, beam, 2, 10); px(x, y + 4, beam, 10, 2); px(x - 2, y + 10, beamL, 14, 2);
     };
-    if (type !== 'storage' && type !== 'tower') {
+    if (type !== 'storage' && type !== 'tower' && type !== 'arcane') {
       if (W >= 96) { win(10); win(W - 20); if (W >= 128) { win(dx - 26); win(dx + doorW + 16); } }
       else win(6);
     }

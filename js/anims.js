@@ -9,6 +9,7 @@ export const ANIMS = {
   jump: { ms: [300, 150, 100, 300] },
   draw: { ms: [120, 120, 200] },
   parry: { ms: [300] },
+  cast: { ms: [260, 260] },
   evade: { ms: [300] },
   hit: { ms: [250] },
   dead: { ms: [150, 150, 1e9], hold: true },

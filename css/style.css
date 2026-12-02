@@ -374,3 +374,17 @@ body.cinema #chosen-btn { opacity: 0.5; }
 .lg-blood small { display: block; margin-top: 3px; font-size: 12px; color: #c8b890; }
 .chip.don { border-color: rgba(140,200,255,0.45); color: #cfe6ff; background: rgba(90,150,220,0.12); }
 .chip.don.mut { border-color: #c08aff; color: #ecd8ff; background: rgba(160,90,255,0.18); }
+
+/* ---- magia ---- */
+.magic { padding: 8px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--mc, #b49aff) 55%, transparent); background: color-mix(in srgb, var(--mc, #b49aff) 10%, transparent); display: grid; gap: 6px; }
+.magic.apprentice b { color: #d8c8ff; } .magic small { display: block; color: #b8b0c8; font-size: 12px; }
+.mg-h b { color: var(--mc); font-size: 15px; }
+.mg-mana { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 12px; color: #c8c0d8; }
+.mg-mana .bar { height: 7px; background: rgba(0,0,0,0.4); border-radius: 4px; overflow: hidden; } .mg-mana .bar b { display: block; height: 100%; background: linear-gradient(90deg, #5a7aff, #b49aff); }
+.mg-mana em { font-style: normal; }
+.mg-spells { display: flex; flex-wrap: wrap; gap: 4px; }
+.mg-spells span { padding: 3px 8px; border-radius: 6px; font-size: 12px; background: rgba(0,0,0,0.25); color: #8a8496; border: 1px solid rgba(255,255,255,0.06); }
+.mg-spells span.on { color: #fff; border-color: var(--mc); }
+.mg-spells small { display: inline; margin-left: 4px; font-size: 10px; color: #a8a0b8; }
+.tt-ench { margin-top: 6px; padding: 4px 8px; border-radius: 6px; border-left: 3px solid var(--ec); background: color-mix(in srgb, var(--ec) 14%, transparent); color: var(--ec); font-size: 12px; font-weight: 700; }
+.tt-ench small { display: block; font-weight: 400; color: #d8d0e0; }

@@ -333,6 +333,11 @@ export function makeCharacter(s) {
     if (ad.v === 'crista') { const cm = mat(ptex('crest', 2, 4, px => { px(0, 0, '#c0392b', 2, 4); px(0, 0, '#e85a4a', 1, 4); })); const c = box(1.2 * U, 2.5 * U, 8 * U, cm); c.position.set(0, 10 * U, 0); head.add(c); }
     if (ad.v === 'pluma') { const pm = mat(ptex('plume', 2, 6, px => { px(0, 0, '#e8e8e0', 2, 6); px(0, 0, '#c0392b', 2, 2); })); const pl = box(1.2 * U, 6 * U, 1.2 * U, pm); pl.position.set(0, 11.5 * U, -2 * U); pl.rotation.x = -0.35; head.add(pl); }
   }
+  if (s.wizHat && !s.helmet && !s.crown) { // chapéu pontudo de mago
+    const hm = mat(ptex('wiz' + s.wizHat, 2, 2, px => { px(0, 0, s.wizHat, 2, 2); px(0, 0, shade(s.wizHat, 1.25), 1, 1); }));
+    const brim = box(11 * U, 1.2 * U, 11 * U, hm); brim.position.y = 8.4 * U; head.add(brim);
+    for (let k = 0; k < 5; k++) { const w = (7.4 - k * 1.5) * U; const c = box(w, 2.2 * U, w, hm); c.position.set(0, (9.9 + k * 2.1) * U, -k * 0.5 * U); c.rotation.x = -0.06 * k; head.add(c); }
+  }
   if (s.crown) {
     const cm = mat(ptex('crown', 8, 3, px => { px(0, 1, '#e0a82a', 8, 2); px(0, 0, '#ffd23f'); px(3, 0, '#ffd23f', 2, 1); px(7, 0, '#ffd23f'); px(2, 2, '#d0302a'); px(5, 2, '#2e86de'); }));
     const c = box(8.6 * U, 2.5 * U, 8.6 * U, cm); c.position.y = 9 * U; head.add(c);
@@ -347,6 +352,14 @@ export function makeCharacter(s) {
   }
   // armas
   let weapon = null, shield = null;
+  if (!s.weapon && s.staff) { // cajado com cristal
+    const st = new THREE.Group();
+    const wm = mat(ptex('staffw', 1, 4, px => { px(0, 0, '#6b4426', 1, 4); px(0, 1, '#8a5a30'); }));
+    const pole = box(0.8 * U, 22 * U, 0.8 * U, wm); pole.position.y = 2 * U; st.add(pole);
+    const cm = mat(ptex('staffc' + s.staff, 2, 2, px => { px(0, 0, s.staff, 2, 2); px(0, 0, '#ffffff', 1, 1); }));
+    const cr = box(2.2 * U, 3 * U, 2.2 * U, cm); cr.position.y = 14 * U; cr.rotation.y = 0.78; st.add(cr);
+    st.position.set(0, -9 * U * sy, 1.5 * U); st.rotation.x = Math.PI / 2; arms[1].add(st); weapon = st;
+  }
   if (s.weapon) { weapon = weaponMesh(s.weapon, s.tabard || '#c0392b'); weapon.position.set(0, -9 * U * sy, 1.5 * U); weapon.rotation.x = Math.PI / 2; arms[1].add(weapon); }
   if (s.shield) { shield = shieldMesh(s.shield, s.tabard || '#c0392b'); shield.position.set(-1.5 * U, -5 * U * sy, 2.5 * U); arms[0].add(shield); }
   root.userData = { spec: s, legs, arms, head, body, weapon, shield, tail, phase: Math.random() * 6 };
