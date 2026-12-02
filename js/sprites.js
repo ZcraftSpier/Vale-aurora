@@ -1,6 +1,8 @@
 // Sistema "paper doll" usando o Mana Seed Character Base (folhas 512x512, quadros 64x64).
 // Direções por linha: 0=baixo 1=cima 2=direita 3=esquerda.
 
+import { MATERIALS } from './items.js';
+
 const BASE = 'assets/char/';
 const cache = new Map();
 let loadedCount = 0;
@@ -66,6 +68,82 @@ function recolored(page, skin) {
   e = { img: c, ready: true };
   cache.set(key, e);
   return e;
+}
+
+// ---------- camadas derivadas: armaduras e elmos feitos a partir das folhas do Mana Seed ----------
+const hipCache = new Map();
+function hipMap(page) {
+  let h = hipCache.get(page);
+  if (h) return h;
+  const e = load(`${page}/0bas_humn_v00.png`);
+  if (!e.ready) return null;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(e.img, 0, 0);
+  const d = ctx.getImageData(0, 0, 512, 512).data;
+  h = new Uint8Array(64);
+  for (let cy = 0; cy < 8; cy++) for (let cx = 0; cx < 8; cx++) {
+    let top = 64, bot = 0;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (d[((cy * 64 + y) * 512 + cx * 64 + x) * 4 + 3] > 0) { if (y < top) top = y; if (y > bot) bot = y; }
+    h[cy * 8 + cx] = top < bot ? Math.round(top + (bot - top) * 0.56) : 64;
+  }
+  hipCache.set(page, h);
+  return h;
+}
+function hex2(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
+function matRamp(material, leather) {
+  if (leather) return ['#1e120a', '#3e2614', '#5e3c20', '#7e5430', '#a87848'];
+  const M = MATERIALS[material] || MATERIALS.ferro;
+  const [r, g, b] = hex2(M.color);
+  const f = k => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0')).join('');
+  return ['#16181c', f(0.45), f(0.72), M.color, M.light];
+}
+function recolorLayer(key, srcPath, page, opts) {
+  let e = cache.get(key);
+  if (e) return e.img;
+  const src = load(srcPath);
+  const hips = hipMap(page);
+  if (!src.ready || !hips) return null;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(src.img, 0, 0);
+  const id = ctx.getImageData(0, 0, 512, 512), d = id.data;
+  const ramp = opts.ramp;
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+    const k = (y * 512 + x) * 4;
+    if (!d[k + 3]) continue;
+    const ly = y & 63, cell = (y >> 6) * 8 + (x >> 6);
+    if (opts.upper && ly > hips[cell]) { d[k + 3] = 0; continue; }
+    let l = (0.3 * d[k] + 0.55 * d[k + 1] + 0.15 * d[k + 2]) / 255;
+    if (l < 0.14) { d[k] = 16; d[k + 1] = 14; d[k + 2] = 12; continue; } // contorno
+    if (opts.contrast) l = Math.min(1, Math.max(0, (l - 0.5) * opts.contrast + 0.55));
+    if (opts.mail && ((x + y) & 1)) l *= 0.72;
+    const [r, g, b] = rampColor(ramp, Math.min(1, l * (opts.bright || 1.1)));
+    d[k] = r; d[k + 1] = g; d[k + 2] = b;
+  }
+  ctx.putImageData(id, 0, 0);
+  // brilho no topo das placas / elmo
+  if (opts.shine) {
+    const id2 = ctx.getImageData(0, 0, 512, 512), d2 = id2.data;
+    const hl = hex2(ramp[4]);
+    for (let y = 1; y < 512; y++) for (let x = 0; x < 512; x++) {
+      const k = (y * 512 + x) * 4, ku = ((y - 1) * 512 + x) * 4;
+      if (d2[k + 3] && !d2[ku + 3] && (y & 63) > 0 && d2[k] > 20) { d2[k] = hl[0]; d2[k + 1] = hl[1]; d2[k + 2] = hl[2]; }
+    }
+    ctx.putImageData(id2, 0, 0);
+  }
+  cache.set(key, { img: c, ready: true });
+  return c;
+}
+function armorImg(page, look, armor) {
+  const outfit = look.outfit || 'pfpn', ov = look.outfit ? look.outfitV : 1;
+  const leather = armor.base === 'gibao';
+  const key = `${page}/ARMOR_${armor.base}_${armor.material}_${outfit}${ov}`;
+  return recolorLayer(key, layerPath(page, '1out', outfit, ov), page, { ramp: matRamp(armor.material, leather), upper: armor.base !== 'placas', mail: armor.base === 'cota', contrast: armor.base === 'placas' ? 1.35 : 1.1, shine: armor.base === 'placas', bright: leather ? 1.1 : 0.88 });
+}
+function helmetImg(page, helmet) {
+  const key = `${page}/HELM_${helmet.material}`;
+  return recolorLayer(key, layerPath(page, '5hat', 'pfht', 2), page, { ramp: matRamp(helmet.material, false), contrast: 1.3, shine: true, bright: 0.85 });
 }
 
 // ordem frente/trás de arma (sword) e escudo nas páginas de combate
@@ -144,8 +222,11 @@ export function drawPerson(ctx, look, anim, frame, dir, x, y, s, gear) {
   if (weapon && !wFront) blit(weapon);
   blit(body);
   if (look.outfit) { const i = getImg(layerPath(page, '1out', look.outfit, look.outfitV)); if (i) blit(i); }
-  if (look.hair && !(look.hat === 'pfht')) { const i = getImg(layerPath(page, '4har', look.hair, look.hairV)); if (i) blit(i); }
-  if (look.hat) { const i = getImg(layerPath(page, '5hat', look.hat, look.hatV)); if (i) blit(i); }
+  if (gear && gear.armor) { const i = armorImg(page, look, gear.armor); if (i) blit(i); }
+  const helm = gear && gear.helmet ? helmetImg(page, gear.helmet) : null;
+  if (look.hair && !(look.hat === 'pfht') && !helm) { const i = getImg(layerPath(page, '4har', look.hair, look.hairV)); if (i) blit(i); }
+  if (helm) blit(helm);
+  else if (look.hat) { const i = getImg(layerPath(page, '5hat', look.hat, look.hatV)); if (i) blit(i); }
   if (shield && sFront) blit(shield);
   if (weapon && wFront) blit(weapon);
 }
@@ -158,6 +239,8 @@ export function preloadList() {
   for (const code of ['fstr', 'pfpn']) for (let v = 1; v <= 5; v++) list.push(layerPath('p1', '1out', code, v));
   for (const code of ['bob1', 'dap1']) for (let v = 0; v <= 13; v++) list.push(layerPath('p1', '4har', code, v));
   for (const code of ['pfht', 'pnty']) for (let v = 1; v <= 5; v++) list.push(layerPath('p1', '5hat', code, v));
+  for (const pg of ['one1', 'one2', 'one3']) list.push(layerPath(pg, '5hat', 'pfht', 2));
+  for (const pg of ['one1', 'one2', 'one3']) for (const code of ['fstr', 'pfpn']) for (let v = 1; v <= 5; v++) list.push(layerPath(pg, '1out', code, v));
   return list;
 }
 

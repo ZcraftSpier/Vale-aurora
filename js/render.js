@@ -299,7 +299,7 @@ export class Renderer {
     if (u.isPerson) {
       const fr = frameAt(u.anim in ANIMS ? u.anim : 'idle', u.animT);
       const s = z * PSCALE * (u.isChild ? 0.62 + u.age / 14 * 0.3 : 1);
-      drawPerson(ctx, u.look, u.anim in ANIMS ? u.anim : 'idle', fr, u.dir, sx, sy, s, u.tool || u.gear);
+      drawPerson(ctx, u.look, u.anim in ANIMS ? u.anim : 'idle', fr, u.dir, sx, sy, s, u.tool ? { ...(u.gear || {}), weapon: u.tool.weapon, wv: u.tool.wv, shield: null } : u.gear);
       if (u.role === 'king' && !u.dead) {
         const cw = 9 * z * 0.7, chh = 6 * z * 0.7;
         const yo = u.anim === 'sleep' ? -8 : -31;

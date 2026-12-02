@@ -107,9 +107,10 @@ export function refreshMaxHp(u) {
   if (old) u.hp = Math.min(u.maxHp, u.hp + Math.max(0, u.maxHp - old));
 }
 export function syncGear(u) {
-  const w = u.equip?.weapon, s = u.equip?.shield;
-  if (!w && !s) { u.gear = null; return; }
-  u.gear = { weapon: w ? BASES[w.base].sprite : null, wv: w ? Math.min(5, MATERIALS[w.material]?.tier || 1) : 1, shield: s ? BASES[s.base].sprite : null, sv: s ? Math.min(5, MATERIALS[s.material]?.tier || 1) : 1 };
+  const w = u.equip?.weapon, s = u.equip?.shield, ar = u.equip?.armor, he = u.equip?.helmet;
+  if (!w && !s && !ar && !he) { u.gear = null; return; }
+  u.gear = { weapon: w ? BASES[w.base].sprite : null, wv: w ? Math.min(5, MATERIALS[w.material]?.tier || 1) : 1, shield: s ? BASES[s.base].sprite : null, sv: s ? Math.min(5, MATERIALS[s.material]?.tier || 1) : 1,
+    armor: ar ? { base: ar.base, material: ar.material } : null, helmet: he ? { material: he.material } : null };
 }
 export function equipItem(u, it) {
   ensureRpg(u);
