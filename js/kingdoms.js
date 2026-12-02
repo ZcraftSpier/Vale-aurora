@@ -286,6 +286,7 @@ export class Kingdom {
     if (!this.armory.length) return;
     const fighters = this.members.filter(u => !u.isChild && !u.groupId).sort((a, b) => this.gearPriority(b) - this.gearPriority(a));
     for (const it of this.armory) {
+      if (it.broken) continue;
       if (it.reserved && g.unitById(it.reserved)?.gearTask === it.id) continue;
       it.reserved = 0;
       for (const u of fighters) {
@@ -298,11 +299,27 @@ export class Kingdom {
   }
   gearPriority(u) { return (u.role === 'king' ? 6 : u.role === 'soldier' ? 4 : 0) + (u.level || 1) * 0.3 + (u.skills.combate || 0) * 0.1; }
   // decide o que forjar a seguir (ou null)
+  // escolhe a peça mais gasta (quebradas no arsenal ou equipadas com pouca integridade)
+  repairPlan(g, smith) {
+    const cands = [];
+    for (const it of this.armory) if (it.broken || (it.dur ?? 100) < 70) cands.push({ it, owner: 0 });
+    for (const u of this.members) if (!u.dead && !u.groupId) for (const it of Object.values(u.equip || {})) if ((it.dur ?? 100) < 45) cands.push({ it, owner: u.id });
+    if (!cands.length) return null;
+    cands.sort((a, b) => (a.it.broken ? -1 : a.it.dur) - (b.it.broken ? -1 : b.it.dur));
+    for (const c of cands) {
+      const M = MATERIALS[c.it.material] || MATERIALS.ferro, mult = c.it.slot === 'armor' ? 2 : 1;
+      const cost = {};
+      for (const [r, v] of Object.entries(M.cost || {})) cost[r] = Math.max(1, Math.ceil(v * mult * (c.it.broken ? 0.6 : 0.35)));
+      if (!Object.keys(cost).length) cost.wood = 1;
+      if (Object.entries(cost).every(([r, v]) => (this.stock[r] || 0) >= v)) return { item: c.it.id, owner: c.owner, cost, status: `Reparando ${c.it.name}` };
+    }
+    return null;
+  }
   forgePlan(g, smith) {
     const s = this.stock, skill = smith.skills.forja || 0;
     const fighters = this.members.filter(u => !u.isChild && (u.role === 'soldier' || u.role === 'king'));
     const militia = this.members.filter(u => !u.isChild && u.role === 'worker').slice(0, Math.ceil(this.pop / 3));
-    const inArmory = slot => this.armory.filter(it => it.slot === slot && !it.reserved).length;
+    const inArmory = slot => this.armory.filter(it => it.slot === slot && !it.reserved && !it.broken).length;
     const lacking = (list, slot) => list.filter(u => !u.equip?.[slot]).length - inArmory(slot);
     const metal = (s.iron || 0) + (s.copper || 0) * 0.7 + (s.silver || 0) + (s.mithril || 0) * 3 + (s.adamant || 0) * 4;
     let slot = null;
@@ -466,6 +483,8 @@ export class Kingdom {
     const opts = [];
     if (u.id === this.smith) {
       const smithy = this.findBuilding('smithy');
+      const fix = smithy && this.repairPlan(g, u);
+      if (fix) return { type: 'repair', b: smithy.id, ...fix };
       const plan = smithy && this.forgePlan(g, u);
       if (plan) return { type: 'forge', b: smithy.id, plan, status: `Forjando ${BASES[plan.base].name.toLowerCase()} de ${MATERIALS[plan.material].name.toLowerCase()}` };
     }

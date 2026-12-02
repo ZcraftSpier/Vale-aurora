@@ -188,7 +188,8 @@ export function makeItem(o) {
     id: NEXT_ITEM++, base: o.base, slot: B.slot, material: o.material, rarity: R.id, quality: Math.round(q * 100) / 100, parts,
     atk: Math.round((B.atk + ba) * k * 10) / 10, def: Math.round((B.def + bd) * k * 10) / 10, hp: Math.round((B.hp + bh) * k),
     crafter: o.crafter || null, forge: o.forge || null, origin: o.origin || null, date: o.date || null,
-    flavor: rng.pick(FLAVOR),
+    flavor: rng.pick(B.slot === 'weapon' ? FLAVOR : FLAVOR.filter(f => !/cabo|lâmina|fio|duelo|sangue/i.test(f))),
+    dur: 100, kills: 0, hist: [],
   };
   it.typeName = partsName(o.base, o.material, parts);
   it.name = o.name || (R.id >= 3 ? `${rng.pick(EPIC_PREFIX)} ${rng.pick(EPIC_SUFFIX)}` : it.typeName);
@@ -196,8 +197,71 @@ export function makeItem(o) {
   return it;
 }
 // itens antigos (sem partes) ganham partes padrão
-export function ensureParts(it) { if (it && !it.parts) { it.parts = pickParts(it.base, it.material, 2).parts; } return it; }
-export function itemPower(it) { return it ? it.atk * 1.2 + it.def + it.hp / 4 : 0; }
+export function ensureParts(it) { if (it && !it.parts) { it.parts = pickParts(it.base, it.material, 2).parts; } if (it) { if (it.dur === undefined) it.dur = 100; if (!it.hist) it.hist = []; if (!it.kills) it.kills = 0; } return it; }
+export function itemPower(it) { return it ? (it.atk * 1.2 + it.def + it.hp / 4) * durFactor(it) : 0; }
+
+// ---------- desgaste ----------
+// abaixo de 50% de integridade o item perde eficiência; em 0 ele quebra
+export function durFactor(it) { const d = it.dur ?? 100; return it.broken ? 0 : d >= 50 ? 1 : 0.55 + d * 0.009; }
+export function wearItem(it, amt) {
+  if (!it || it.broken) return false;
+  const M = MATERIALS[it.material] || MATERIALS.ferro;
+  it.dur = Math.max(0, (it.dur ?? 100) - amt / (1 + (M.tier - 1) * 0.3) / (1 + (it.rarity || 0) * 0.25));
+  if (it.dur <= 0) { it.broken = true; return true; }
+  return false;
+}
+export function itemHist(it, date, text) { (it.hist || (it.hist = [])).unshift({ d: date, t: text }); if (it.hist.length > 10) it.hist.pop(); }
+
+// ---------- itens com história: abates dão nomes ----------
+const EPI = {
+  w: [[5, [['o Sedento', 'a Sedenta'], ['o Implacável', 'a Implacável'], ['o Faminto', 'a Faminta'], ['o Temido', 'a Temida']]],
+      [15, [['o Bebedor-de-Sangue', 'a Bebedora-de-Sangue'], ['o Ceifador', 'a Ceifadora'], ['o Quebra-Escudos', 'a Quebra-Escudos'], ['o Fazedor-de-Viúvas', 'a Fazedora-de-Viúvas']]],
+      [35, [['o Ceifa-Almas', 'a Ceifa-Almas'], ['o Fim-dos-Reis', 'a Fim-dos-Reis'], ['o Último Suspiro', 'a do Último Suspiro'], ['o Arauto da Morte', 'a Arauta da Morte']]]],
+  a: [[60, [['o Marcado', 'a Marcada'], ['o Fiel', 'a Fiel'], ['o Resistente', 'a Resistente']]],
+      [180, [['o Inquebrável', 'a Inquebrável'], ['o Muro Vivo', 'a Muralha Viva'], ['o Guardião', 'a Guardiã']]]],
+};
+const fem = it => /a$/i.test((it.typeName || it.name || '').split(/[ ,]/)[0]);
+function setEpithet(it, ep) {
+  if (!it.baseName) it.baseName = it.name;
+  it.epithet = ep;
+  it.name = `${it.baseName}, ${ep}`;
+}
+// registra um abate na arma; retorna o novo epíteto se ela ganhou fama
+export function recordKill(it, victim, killer, date) {
+  if (!it || it.slot !== 'weapon') return null;
+  it.kills = (it.kills || 0) + 1;
+  if (victim.race === 'zombie') it.undead = (it.undead || 0) + 1;
+  const vname = victim.isPerson ? victim.fullName : (victim.name || 'uma fera');
+  if (victim.species === 'dragon') itemHist(it, date, `Matou o dragão nas mãos de ${killer.name}`);
+  else if (it.kills === 1) itemHist(it, date, `Primeiro sangue: ${vname} (por ${killer.name})`);
+  else if (victim.isPerson && ((victim.level || 1) >= 8 || victim.role === 'king' || victim.chosen)) itemHist(it, date, `Abateu ${vname}${victim.role === 'king' ? ', um(a) soberano(a)' : ''}`);
+  const f = fem(it) ? 1 : 0;
+  let ep = null, tier = it.epTier || 0;
+  if (victim.species === 'dragon' && !it.dragon) { it.dragon = true; ep = f ? 'a Mata-Dragões' : 'o Mata-Dragões'; tier = Math.max(tier, 2); }
+  else if (it.undead === 10 && !it.epithet) ep = f ? 'a Matadora-de-Mortos' : 'o Matador-de-Mortos';
+  else for (let t = EPI.w.length - 1; t >= 0; t--) if (it.kills >= EPI.w[t][0] && tier < t + 1) { ep = rng.pick(EPI.w[t][1])[f]; tier = t + 1; break; }
+  if (!ep) return null;
+  const up = tier - (it.epTier || 0);
+  it.epTier = tier;
+  for (let i = 0; i < up; i++) { it.atk = Math.round(it.atk * 1.1 * 10) / 10; if (it.rarity < 4 && tier >= 2) it.rarity++; }
+  setEpithet(it, ep);
+  itemHist(it, date, `Ficou conhecid${f ? 'a' : 'o'} como "${ep}" após ${it.kills} abates`);
+  return ep;
+}
+// armaduras e escudos ganham fama por golpes aguentados
+export function recordGuard(it, date) {
+  if (!it || it.slot === 'weapon' || it.slot === 'trinket') return null;
+  it.guards = (it.guards || 0) + 1;
+  const tier = it.epTier || 0;
+  for (let t = EPI.a.length - 1; t >= 0; t--) if (it.guards >= EPI.a[t][0] && tier < t + 1) {
+    const ep = rng.pick(EPI.a[t][1])[fem(it) ? 1 : 0];
+    it.epTier = t + 1; it.def = Math.round(it.def * 1.1 * 10) / 10; if (t >= 1 && it.rarity < 4) it.rarity++;
+    setEpithet(it, ep);
+    itemHist(it, date, `Aguentou ${it.guards} golpes e ficou conhecid${fem(it) ? 'a' : 'o'} como "${ep}"`);
+    return ep;
+  }
+  return null;
+}
 
 // ---------- RPG ----------
 export function xpNext(level) { return Math.round(60 * Math.pow(level, 1.55)); }
@@ -212,7 +276,7 @@ export function ensureRpg(u) {
 }
 export function stats(u) {
   let atk = 0, def = 0, hp = 0;
-  for (const s of SLOTS) { const it = u.equip?.[s]; if (it) { atk += it.atk; def += it.def; hp += it.hp; } }
+  for (const s of SLOTS) { const it = u.equip?.[s]; if (it) { const f = durFactor(it); atk += it.atk * f; def += it.def * f; hp += it.hp * f; } }
   return { atk, def, hp, lvl: u.level || 1 };
 }
 // vida máxima depende de base + nível + equipamento
@@ -233,6 +297,7 @@ export function equipItem(u, it) {
   ensureRpg(u);
   const old = u.equip[it.slot] || null;
   u.equip[it.slot] = it;
+  if (it.owner !== u.id && u.fullName) { if (it.owner) itemHist(it, u._gref ? u._gref.dateShort() : '', `Passou para ${u.fullName}`); it.owner = u.id; }
   syncGear(u); refreshMaxHp(u);
   return old;
 }

@@ -1,7 +1,7 @@
 // Cenários iniciais (como começar a colônia) e eventos narrativos de pessoas pedindo para se juntar.
-import { TILE, DAY_TICKS, RACES } from './config.js';
+import { TILE, DAY_TICKS, RACES, RES_NAMES } from './config.js';
 import { rng } from './util.js';
-import { makeItem, equipItem, refreshMaxHp } from './items.js';
+import { makeItem, equipItem, refreshMaxHp, stats as unitStats, addXp } from './items.js';
 import { setTimeoutTick } from './game.js';
 
 const SING = { human: ['humano', 'humana'], elf: ['elfo', 'elfa'], orc: ['orc', 'orc'] };
@@ -211,4 +211,83 @@ export function rollJoinRequest(g) {
     },
     doRefuse() { remove(); g.log(`${req.title}: o pedido foi recusado`, 'info'); },
   };
+}
+
+// ---------------- eventos sazonais ----------------
+function fireworks(g, x, y, n = 10) {
+  for (let s = 0; s < n; s++) setTimeoutTick(g, 20 + s * 45, () => {
+    const cx = x + rng.int(-90, 90), cy = y - rng.int(90, 170);
+    const c = rng.pick([['#ffd23f', '#fff6c0'], ['#ff5a7a', '#ffc0d0'], ['#5ad0ff', '#d0f4ff'], ['#7aff8a', '#e0ffe0'], ['#c08aff', '#f0e0ff']]);
+    for (let k = 0; k < 26; k++) { const a = k / 26 * Math.PI * 2, sp = rng.range(1.2, 2.2); g.fx.add({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0.03, life: 55, max: 55, c: rng.pick(c), s: 1.6, glow: true }); }
+    g.sound('boom', cx, cy);
+  });
+}
+// retorna um cartão de história (ou null) para a interface mostrar
+export function seasonEvent(g, season) {
+  const k = g.kingdoms.get(g.colonyKid);
+  if (g.day < 1 || !k || k.dead || !k.capital || k.members.length === 0) return null;
+  const cap = k.capital, hx = cap.x * TILE, hy = cap.y * TILE;
+  const adults = k.members.filter(u => !u.dead && !u.isChild && !u.groupId);
+  if (season === 0 && g.harshWinter) { g.harshWinter = false; g.log('O degelo chegou: o inverno rigoroso terminou', 'good'); }
+  // primavera: feira dos mercadores (troca ouro por minérios raros)
+  if (season === 0 && (k.stock.gold || 0) >= 15 && rng.chance(0.7)) {
+    const goods = [['coal', 6, 4], ['silver', 4, 6], ['gems', 2, 8], ['mithril', 2, 12], ['tin', 5, 3], ['copper', 6, 3], ['arcane', 2, 10]];
+    const bought = [];
+    for (const [r, n, price] of goods.sort(() => rng.next() - 0.5)) { if (k.stock.gold < price + 4) continue; if (rng.chance(0.55)) { k.stock.gold -= price; k.stock[r] = (k.stock[r] || 0) + n; bought.push(`${n} de ${RES_NAMES[r].toLowerCase()}`); } }
+    if (!bought.length) return null;
+    g.log(`Feira da Primavera em ${cap.name}: compraram ${bought.join(', ')}`, 'good', { x: hx, y: hy });
+    return { title: 'Feira da Primavera', kicker: 'Evento sazonal', html: `Mercadores de terras distantes armaram barracas coloridas na praça de <b>${cap.name}</b>. Entre música e cheiro de pão quente, o tesoureiro trocou ouro por:<br><br><b>${bought.join('<br>')}</b>`, units: [] };
+  }
+  // verão: torneio de cavaleiros
+  if (season === 1 && adults.length >= 3) {
+    const pool = adults.filter(u => (u.skills.combate || 0) >= 2 || u.role === 'soldier' || u.role === 'king').sort((a, b) => (b.skills.combate || 0) - (a.skills.combate || 0)).slice(0, 8);
+    if (pool.length < 2) return null;
+    const pw = u => { const st = unitStats(u); return (u.level || 1) * 1.5 + st.atk * 0.8 + st.def * 0.5 + (u.skills.combate || 0) * 0.7 + (u.chosen ? 20 : 0) + rng.range(0, 8); };
+    let round = pool.slice().sort(() => rng.next() - 0.5);
+    const lines = [];
+    let rn = 1;
+    while (round.length > 1) {
+      const next = [];
+      for (let i = 0; i < round.length; i += 2) {
+        const a = round[i], b = round[i + 1];
+        if (!b) { next.push(a); continue; }
+        const w = pw(a) >= pw(b) ? a : b, l = w === a ? b : a;
+        next.push(w); addXp(l, 25, g); l.addThought('torneio', 'Perdeu no torneio', -3, 1, g);
+        lines.push(`${round.length === 2 ? '<b>Final</b>' : 'Rodada ' + rn}: ${w.name} venceu ${l.name}`);
+      }
+      round = next; rn++;
+    }
+    const champ = round[0];
+    addXp(champ, 120, g);
+    champ.addThought('campeao', 'Campeão(ã) do torneio!', 22, 4, g);
+    champ.note(g, `Venceu o Torneio de Verão de ${cap.name}`);
+    const trophy = makeItem({ base: 'amuleto', material: 'ouro', rarity: 2, name: `Medalha do Torneio do Ano ${g.year}`, origin: `Prêmio do Torneio de Verão de ${k.name}`, date: g.dateShort() });
+    if (!champ.equip.trinket) equipItem(champ, trophy); else champ.bag.push(trophy);
+    for (const u of adults) if (u !== champ) u.addThought('torneio_v', 'Assistiu ao torneio de verão', 6, 1.5, g);
+    fireworks(g, hx, hy, 6);
+    g.log(`${champ.fullName} é o(a) campeão(ã) do Torneio de Verão!`, 'good', { x: champ.x, y: champ.y }, champ.id);
+    return { title: 'Torneio de Verão', kicker: 'Evento sazonal', html: `Bandeirolas, arquibancadas de madeira e o povo todo gritando. ${pool.length} guerreiros de ${k.name} disputaram a glória:<br><br>${lines.join('<br>')}<br><br><b>${champ.fullName}</b> ergueu a ${trophy.name}!`, units: [champ] };
+  }
+  // outono: festival da colheita
+  if (season === 2) {
+    const cost = Math.ceil(k.members.length * 1.5);
+    if (k.stock.food < cost + k.members.length * 6) { g.log(`Não houve festival da colheita em ${cap.name}: a comida está escassa`, 'info'); return null; }
+    k.stock.food -= cost;
+    for (const u of k.members) if (!u.dead) { u.addThought('festival', 'Dançou no Festival da Colheita', 12, 2, g); if (!u.isChild && !u.groupId && (!u.job || ['wander', 'leisure', 'chat'].includes(u.job.type))) u.setJob({ type: 'wander', near: true, play: true }, 'Festejando a colheita'); }
+    fireworks(g, hx, hy, 14);
+    g.log(`Festival da Colheita em ${cap.name}! Música, dança e fogos no céu`, 'good', { x: hx, y: hy });
+    return { title: 'Festival da Colheita', kicker: 'Evento sazonal', html: `Os celeiros estão cheios e ${k.name} celebra! Fogueiras, alaúdes e danças na praça de <b>${cap.name}</b> até tarde da noite. Todos ficam mais felizes por alguns dias.`, units: [] };
+  }
+  // inverno: às vezes rigoroso
+  if (season === 3 && rng.chance(0.4)) {
+    g.harshWinter = true;
+    for (let i = 0; i < 2; i++) setTimeoutTick(g, DAY_TICKS * (0.5 + i), () => {
+      const p = g.edgeSpawn(rng.next() * Math.PI * 2, 2); if (!p) return;
+      for (let j = 0; j < rng.int(2, 4); j++) g.spawnAnimal('wolf', p.x + rng.int(-24, 24), p.y + rng.int(-24, 24));
+      g.log('Lobos famintos descem das montanhas congeladas', 'danger', p);
+    });
+    g.log('Começa um inverno rigoroso: a fome aperta e os lobos rondam', 'danger', { x: hx, y: hy });
+    return { title: 'Inverno Rigoroso', kicker: 'Evento sazonal', html: `O vento do norte trouxe uma nevasca como ninguém em ${k.name} lembra. <b>Os colonos sentem mais fome</b> enquanto durar o inverno, e <b>lobos famintos</b> vão descer das montanhas.`, units: [] };
+  }
+  return null;
 }

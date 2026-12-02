@@ -3,7 +3,7 @@ import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree
 import { rng, makeName, makeSurname, clamp } from './util.js';
 import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
-import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear, partInfo, partLabel } from './items.js';
+import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear, partInfo, partLabel, wearItem, recordKill, recordGuard, itemHist, unequip, MATERIALS } from './items.js';
 
 let NEXT_ID = 1;
 export function setNextId(n) { NEXT_ID = n; }
@@ -235,7 +235,7 @@ export class Unit {
   needs(g) {
     const sleeping = this.job && this.job.type === 'sleep' && this.job.stage === 1;
     if (this.race !== 'zombie' && this.species !== 'dragon') {
-      this.food -= (this.has('glutao') ? 0.07 : 0.055) * (this.isPerson ? 1 : 0.6);
+      this.food -= (this.has('glutao') ? 0.07 : 0.055) * (this.isPerson ? 1 : 0.6) * (g.harshWinter && this.isPerson ? 1.35 : 1);
       if (!sleeping) this.rest -= 0.05;
       if (this.food <= 0) { this.food = 0; this.damage(g, 0.015, null, 'fome'); }
       if (this.rest < 0) this.rest = 0;
@@ -397,6 +397,20 @@ export class Unit {
     g.emit('swing', { u: this, anim });
     if (this.isPerson) g.sound('whoosh', this.x, this.y);
   }
+  _wear(g, slot, amt) {
+    const it = this.equip?.[slot];
+    if (!it || !wearItem(it, amt)) return;
+    unequip(this, slot);
+    itemHist(it, g.dateShort(), `Quebrou em combate nas mãos de ${this.fullName}`);
+    g.fx.dmgText(this.x, this.y - 46, 'QUEBROU!', '#ff9a5a'); g.sound('clash', this.x, this.y);
+    const k = g.kingdoms.get(this.kingdom);
+    if (k && k.armory && this.faction !== 'bandit') { it.reserved = 0; k.armory.push(it); if (k.id === g.colonyKid) g.log(`${it.name} de ${this.fullName} quebrou! Precisa de reparo na ferraria.`, 'info', { x: this.x, y: this.y }, this.id); }
+  }
+  _fame(g, it, ep) {
+    if (!ep || !it) return;
+    g.fx.floatText(this.x, this.y - 50, ep.toUpperCase(), '#ffd23f');
+    if (this.kingdom === g.colonyKid) g.log(`${it.slot === 'weapon' ? 'A arma' : 'O equipamento'} de ${this.fullName} ganhou fama: ${it.name}`, 'good', { x: this.x, y: this.y }, this.id);
+  }
   _resolveHit(g) {
     const o = g.unitById(this.pendingHit.target);
     this.pendingAnimName = this.pendingHit.anim;
@@ -436,6 +450,12 @@ export class Unit {
       o.kb = { x: dx / dd * (crit ? 9 : 5), y: dy / dd * (crit ? 9 : 5), t: g.tick }; o.hitAt = g.tick;
       g.sound(crit ? 'crit' : o.equip?.armor && o.equip.armor.base !== 'gibao' ? 'clash' : 'hit', o.x, o.y);
     }
+    // desgaste: a arma de quem bate, o escudo ou a armadura de quem apanha
+    if (this.isPerson && !evaded) this._wear(g, 'weapon', crit ? 0.5 : 0.3);
+    if (o.isPerson && !evaded) {
+      if (blocked) { o._wear(g, 'shield', 0.9); o._fame(g, o.equip?.shield, recordGuard(o.equip?.shield, g.dateShort())); }
+      else if (dmg > 0) for (const sl of ['armor', 'helmet']) { const it = o.equip?.[sl]; if (!it) continue; o._wear(g, sl, dmg * (sl === 'armor' ? 0.07 : 0.04)); o._fame(g, o.equip?.[sl], recordGuard(o.equip?.[sl], g.dateShort())); }
+    }
     if (dmg > 0) o.damage(g, dmg, this, 'combate');
     g.emit('hit', { a: this, o, dmg, crit, blocked, evaded, killed: o.dead });
     if (this.isPerson) this.gainXp('combate', 0.04);
@@ -470,6 +490,7 @@ export class Unit {
     this.dead = true; this.hp = 0; this.job = null; this.path = null; this.inside = false;
     this.deathCause = cause;
     if (this.isPerson) { this.setAnim('dead'); } else this.frame = 0;
+    if (killer && killer.isPerson && killer.equip?.weapon) killer._fame(g, killer.equip.weapon, recordKill(killer.equip.weapon, this, killer, g.dateShort()));
     if (killer) { killer.kills++; if (killer.isPerson) { killer.gainXp('combate', 0.3); addXp(killer, 20 + (this.level || 1) * 6 + (this.species === 'dragon' ? 800 : 0), g); } }
     g.onDeath(this, cause, killer);
     g.emit('kill', { u: this, killer, cause });
@@ -612,6 +633,30 @@ export const JOBS = {
       return true;
     }
     return ++j.t > 2400;
+  },
+  repair(u, g, j) { // ferreiro consertando uma peça gasta ou quebrada
+    const b = g.buildings.get(j.b), k = g.kingdoms.get(u.kingdom);
+    if (!b || !b.done || !k) { u.tool = null; return true; }
+    if (j.stage === 0) { j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1; j.need = 140 / (1 + (u.skills.forja || 0) / 10); j.work = 0; }
+    if (j.stage === 1) { const r = u.walkTo(g, j.spot, false, true); if (r === 'fail') return true; if (r !== 'arrived') return false; j.stage = 2; }
+    u.faceTo((b.x + 0.6) * TILE, (b.y + b.h) * TILE);
+    u.tool = { weapon: 'mc01', wv: 3 };
+    if (u.lock <= 0) { u.setAnim('chop', animDuration('chop')); g.fx.spark(u.x + (u.dir === 3 ? -12 : 12), u.y - 10); g.sound('hammer', u.x, u.y); }
+    j.work += u.workMul();
+    if (j.work < j.need) return ++j.t > 2000;
+    u.tool = null;
+    const owner = j.owner ? g.unitById(j.owner) : null;
+    const it = owner ? Object.values(owner.equip || {}).find(x => x.id === j.item) : k.armory.find(x => x.id === j.item);
+    if (!it) return true;
+    for (const [r, v] of Object.entries(j.cost)) if ((k.stock[r] || 0) < v) return true;
+    for (const [r, v] of Object.entries(j.cost)) k.stock[r] -= v;
+    const was = it.broken;
+    it.broken = false; it.dur = Math.min(100, 70 + (u.skills.forja || 0) * 2.5);
+    itemHist(it, g.dateShort(), `${was ? 'Restauração' : 'Reparo'} feito por ${u.fullName}`.replace('Restauração feito', 'Restauração feita'));
+    if (owner) refreshMaxHp(owner);
+    u.gainXp('forja', 0.15); g.fx.bubble(u, 'hammer');
+    if (was && k.id === g.colonyKid) g.log(`${u.fullName} restaurou ${it.name}`, 'build', { x: u.x, y: u.y }, u.id);
+    return true;
   },
   fetch_gear(u, g, j) { // vai até a ferraria/armazém e equipa o item
     const k = g.kingdoms.get(u.kingdom);

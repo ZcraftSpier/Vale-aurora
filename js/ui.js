@@ -298,6 +298,9 @@ export class UI {
       ${line('swords', it.atk, 'Ataque')}${line('shield', it.def, 'Defesa')}${line('heart', it.hp, 'Vida')}
       ${(it.parts || []).length ? `<div class="tt-parts">${it.parts.map(p => { const I = partInfo(it.base, p); return I ? `<div><span>${esc(I.def.name)}</span><b>${esc(partLabel(it.base, p))}</b></div>` : ''; }).join('')}</div>` : ''}
       <div class="tt-q">Qualidade ${'<i class="on"></i>'.repeat(stars)}${'<i></i>'.repeat(5 - stars)}</div>
+      <div class="tt-dur ${it.broken ? 'broken' : (it.dur ?? 100) < 50 ? 'low' : ''}"><span>${it.broken ? 'QUEBRADO — precisa de reparo' : 'Integridade'}</span><div class="bar"><b style="width:${it.broken ? 0 : Math.round(it.dur ?? 100)}%"></b></div><em>${it.broken ? '' : Math.round(it.dur ?? 100) + '%'}</em></div>
+      ${it.kills || it.guards ? `<div class="tt-fame">${it.kills ? `${ico('skull')} <b>${it.kills}</b> abate${it.kills > 1 ? 's' : ''}` : ''}${it.guards ? ` ${ico('shield')} <b>${it.guards}</b> golpes aguentados` : ''}</div>` : ''}
+      ${(it.hist || []).length ? `<div class="tt-hist"><div class="tt-hh">Feitos</div>${it.hist.slice(0, 5).map(h => `<div><small>${esc(h.d)}</small> ${esc(h.t)}</div>`).join('')}</div>` : ''}
       <div class="tt-flavor">“${esc(it.flavor || '')}”</div>
       <div class="tt-sep"></div>
       ${it.crafter ? `<div class="tt-maker">${ico('hammer')} Forjado por <b>${esc(it.crafter.name)}</b></div><div class="tt-sub">na Ferraria de ${esc(it.forge || '?')}${it.date ? ' • ' + esc(it.date) : ''}</div>` : `<div class="tt-maker">${ico('scroll')} ${esc(it.origin || 'Origem desconhecida')}</div>${it.date ? `<div class="tt-sub">${esc(it.date)}</div>` : ''}`}
@@ -337,7 +340,7 @@ export class UI {
   }
   armoryHtml(k) {
     const smith = this.g.unitById(k.smith);
-    const items = (k.armory || []).map(it => `<div class="slot r${it.rarity}" data-item="k:${it.id}"><img src="${itemIconURL(it)}" alt=""></div>`).join('');
+    const items = (k.armory || []).map(it => `<div class="slot r${it.rarity}${it.broken ? ' broken' : ''}" data-item="k:${it.id}"><img src="${itemIconURL(it)}" alt=""></div>`).join('');
     return `<h4>Ferraria e arsenal</h4>
       <div class="li ${smith ? 'click' : ''}" ${smith ? `data-unit="${smith.id}"` : ''}><span>${ico('hammer')} ${smith ? esc(smith.fullName) : 'Sem ferreiro'}</span><span class="muted">${smith ? `Ferraria ${Math.floor(smith.skills.forja || 0)} • ${k.forged || 0} itens forjados` : (k.findBuilding('smithy') ? '' : 'construa uma ferraria')}</span></div>
       ${items ? `<div class="bag" style="margin-top:6px">${items}</div>` : '<div class="muted" style="margin-top:6px">Arsenal vazio.</div>'}`;

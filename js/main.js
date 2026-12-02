@@ -7,7 +7,7 @@ import { saveGame, loadGame, saveMeta, saveSite, loadSite, deserializeLocal } fr
 import { coolLava, POWERS } from './powers.js';
 import { WorldSim } from './worldsim.js';
 import { GlobeUI } from './globeui.js';
-import { SCENARIOS, scenarioRaces, applyScenario, rollJoinRequest } from './stories.js';
+import { SCENARIOS, scenarioRaces, applyScenario, rollJoinRequest, seasonEvent } from './stories.js';
 import { TILE, TICKS_PER_SEC } from './config.js';
 import { reseed, resetPlaces, clamp } from './util.js';
 
@@ -75,7 +75,12 @@ class App {
       if (d < vis && c.z > 0.8) g.sfx.play(name, Math.max(0.1, 1 - d / vis));
     });
     g.on('shake', a => { this.shake = a; });
-    g.on('season', () => { this.minimapDirty = true; });
+    g.on('season', () => {
+      this.minimapDirty = true;
+      if (!g.colonyKid) return;
+      const card = seasonEvent(g, g.seasonIdx);
+      if (card && this.mode === 'local' && $('#modal').classList.contains('hidden')) this.ui.openStory({ ...card, buttons: [{ label: 'Continuar', cls: 'primary' }] });
+    });
     g.on('colonyFell', () => setTimeout(() => this.colonyFell(), 1500));
     g.on('combat', u => this.onCombat(u));
     g.on('hit', e => this.onHit(e));

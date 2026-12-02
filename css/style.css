@@ -307,3 +307,16 @@ body.cinema #chosen-btn { opacity: 0.5; }
 .scen b { display: block; font-size: 14px; }
 .scen small { color: #9a907e; font-size: 12px; }
 .scen i { float: right; font-style: normal; font-size: 11px; color: #e0a040; }
+
+.tt-dur { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: #9a907e; }
+.tt-dur .bar { height: 6px; background: rgba(0,0,0,0.4); border-radius: 3px; overflow: hidden; }
+.tt-dur .bar b { display: block; height: 100%; background: #6cc25a; }
+.tt-dur.low .bar b { background: #e0a040; } .tt-dur.low em { color: #e0a040; }
+.tt-dur.broken span { color: #ff7a5a; font-weight: 700; }
+.tt-dur em { font-style: normal; color: #cfc4ac; }
+.tt-fame { margin-top: 6px; font-size: 13px; color: #f0d890; display: flex; gap: 10px; align-items: center; }
+.tt-hist { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(255,210,120,0.06); border-left: 2px solid #c89a4a; font-size: 12px; line-height: 1.45; color: #e0d4bc; }
+.tt-hist small { color: #9a907e; }
+.tt-hh { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #c89a4a; margin-bottom: 2px; }
+.slot.broken img { filter: grayscale(1) brightness(0.6); }
+.slot.broken::after { content: '!'; position: absolute; right: 3px; top: 1px; color: #ff7a5a; font-weight: 700; }
