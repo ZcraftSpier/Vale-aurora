@@ -52,8 +52,8 @@ export const RACES = {
   bandit: { name: 'Bandidos', life: [55, 75], speed: 1, str: 1, fert: 0 },
 };
 
-export const SKILLS = ['combate', 'construção', 'corte', 'mineração', 'agricultura', 'caça', 'social'];
-export const SKILL_LABEL = { combate: 'Combate', 'construção': 'Construção', corte: 'Lenhador', 'mineração': 'Mineração', agricultura: 'Agricultura', 'caça': 'Caça', social: 'Social' };
+export const SKILLS = ['combate', 'construção', 'corte', 'mineração', 'agricultura', 'caça', 'social', 'forja'];
+export const SKILL_LABEL = { combate: 'Combate', 'construção': 'Construção', corte: 'Lenhador', 'mineração': 'Mineração', agricultura: 'Agricultura', 'caça': 'Caça', social: 'Social', forja: 'Ferraria' };
 
 export const TRAITS = {
   trabalhador: { name: 'Trabalhador', desc: '+30% velocidade de trabalho', opp: 'preguicoso' },

@@ -22,6 +22,7 @@ export class FX {
   }
   boom(x, y, r) { this.booms.push({ x, y, r, life: 30, max: 30 }); for (let k = 0; k < 40; k++) { const a = rng.next() * 6.28, s = rng.range(0.5, 3); this.add({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, g: 0.05, life: 40, max: 40, c: rng.pick(['#ffe680', '#ffb02e', '#e8541c', '#5a4a40']), s: rng.range(1.5, 3.5), glow: true }); } }
   arrow(x1, y1, x2, y2) { this.add({ x: x1, y: y1, vx: (x2 - x1) / 4, vy: (y2 - y1) / 4, g: 0, life: 4, max: 4, c: '#e8d8b0', s: 2, arrow: true }); }
+  levelUp(u) { this.floatText(u.x, u.y - 40, 'NÍVEL ' + u.level + '!', '#ffe14a'); for (let k = 0; k < 14; k++) this.add({ x: u.x + rng.range(-10, 10), y: u.y - rng.range(0, 34), vx: rng.range(-0.3, 0.3), vy: -rng.range(0.4, 1.1), g: 0, life: 45, max: 45, c: rng.pick(['#ffe14a', '#fff6c0', '#ffb233']), s: 2, glow: true }); }
   heal(x, y) { for (let k = 0; k < 8; k++) this.add({ x: x + rng.range(-8, 8), y: y - rng.range(0, 20), vx: 0, vy: -0.5, g: 0, life: 40, max: 40, c: rng.pick(['#fff6b0', '#9ef7a8', '#ffffff']), s: 1.5, glow: true }); }
   update() {
     for (const p of this.p) {

@@ -2,6 +2,7 @@
 import { painter, ObjArt, BuildingArt, TileArt, AnimalArt, makeFlames, makeCrown, canvas } from './art.js';
 import { O, T, TILE } from './config.js';
 import { drawPerson } from './sprites.js';
+import { MATERIALS, RARITY } from './items.js';
 
 const OUT = '#1a1410';
 const cache = new Map();
@@ -27,6 +28,8 @@ function fit(src, size = 16, pad = 0, crop = null) {
 }
 
 const A = {
+  dungeon: [
+    '................', '.....oooooo.....', '...ooGGGGGGoo...', '..oGGggggggGGo..', '.oGgGoooooogGGo.', '.oGgo......ogGo.', 'oGgo..oooo..ogGo', 'oGgo.o....o.ogGo', 'oGgo.o.ss.o.ogGo', 'oGgo.o.ss.o.ogGo', 'oGgo.oSSSSo.ogGo', 'oGgooSSSSSSoogGo', 'oGGGGGGGGGGGGGGo', 'oooooooooooooooo', '................', '................'], dungeonPal: { o: OUT, G: '#8a8478', g: '#5c5850', s: '#ff5a3a', S: '#3a2a24' },
   inspect: [
     '................',
     '....oooooo......',
@@ -274,6 +277,65 @@ export function icon(name) {
   cache.set(name, c);
   return c;
 }
+// ---------- ícones de itens ----------
+function darker(hex, f) { const n = parseInt(hex.slice(1), 16); return '#' + [16, 8, 0].map(sh => Math.round(((n >> sh) & 255) * f).toString(16).padStart(2, '0')).join(''); }
+export function itemIcon(it) {
+  const key = 'item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : '');
+  let c = cache.get(key);
+  if (c) return c;
+  const M = MATERIALS[it.material] || MATERIALS.ferro;
+  const m = M.color, l = M.light, d = darker(M.color, 0.6);
+  const wood = '#6b4426', woodL = '#8a5a30', gem = it.rarity >= 3 ? '#ff4a6a' : it.rarity >= 2 ? '#4fa8ff' : '#62d36e';
+  c = painter(16, 16, (px) => {
+    const o = (x, y) => px(x, y, OUT);
+    switch (it.base) {
+      case 'espada':
+        for (let k = 0; k < 9; k++) { px(5 + k, 10 - k, l); px(6 + k, 10 - k, m); px(6 + k, 11 - k, d); o(4 + k, 10 - k); o(7 + k, 11 - k); }
+        o(14, 1); o(15, 1);
+        px(2, 9, d, 6, 2); px(3, 9, '#e0b030', 4, 1); px(4, 11, d, 2, 2);
+        px(2, 12, wood, 2, 2); px(1, 14, '#e0b030', 2, 2); break;
+      case 'machado':
+        for (let k = 0; k < 11; k++) { px(3 + k, 13 - k, woodL); px(4 + k, 13 - k, wood); }
+        px(8, 2, m, 6, 6); px(8, 2, l, 6, 1); px(13, 2, l, 1, 6); px(7, 3, m, 1, 4); px(8, 7, d, 6, 1); o(8, 1); o(14, 4); o(7, 2); o(7, 7);
+        break;
+      case 'maca':
+        for (let k = 0; k < 9; k++) { px(2 + k, 14 - k, woodL); px(3 + k, 14 - k, wood); }
+        px(9, 2, m, 5, 5); px(10, 3, l, 2, 1); px(9, 6, d, 5, 1);
+        px(11, 0, l, 1, 2); px(14, 3, l, 2, 1); px(11, 7, d, 1, 2); px(7, 4, d, 2, 1); break;
+      case 'broquel':
+        for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) { const r = x * x + y * y; if (r <= 36) px(8 + x, 8 + y, r > 25 ? d : r < 4 ? l : (x + y < 0 ? m : woodL)); else if (r <= 44) o(8 + x, 8 + y); }
+        break;
+      case 'escudo':
+        for (let y = 1; y < 15; y++) { const hw = y < 9 ? 6 : 6 - (y - 8); for (let x = -hw; x <= hw; x++) px(8 + x, y, Math.abs(x) === hw || y === 1 ? d : x < 0 ? m : woodL); o(8 - hw - 1, y); o(8 + hw + 1, y); }
+        px(7, 3, l, 2, 9); px(4, 6, l, 8, 2); break;
+      case 'paves':
+        px(3, 1, d, 10, 14); px(4, 2, woodL, 8, 12); px(4, 2, m, 8, 2); px(4, 12, m, 8, 2); px(7, 4, l, 2, 8); px(2, 1, OUT, 1, 14); px(13, 1, OUT, 1, 14);
+        break;
+      case 'gibao': case 'cota': case 'placas': {
+        const base = it.base === 'gibao' ? '#8a5a30' : m, hl = it.base === 'gibao' ? '#b88050' : l, dk = it.base === 'gibao' ? '#5b3a20' : d;
+        px(3, 2, dk, 10, 2); px(1, 3, dk, 4, 4); px(11, 3, dk, 4, 4);
+        px(4, 3, base, 8, 11); px(2, 4, base, 2, 3); px(12, 4, base, 2, 3); px(5, 3, hl, 2, 10);
+        px(7, 2, OUT, 2, 3);
+        if (it.base === 'cota') for (let y = 4; y < 14; y += 2) for (let x = 4 + (y % 4 ? 1 : 0); x < 12; x += 2) px(x, y, d);
+        if (it.base === 'placas') { px(4, 8, d, 8, 1); px(4, 11, d, 8, 1); px(0, 3, l, 3, 2); px(13, 3, l, 3, 2); }
+        if (it.base === 'gibao') { px(4, 8, '#3b2414', 8, 1); px(7, 9, '#e0b030', 2, 1); }
+        px(4, 14, dk, 8, 1); break;
+      }
+      case 'elmo':
+        for (let y = 2; y < 13; y++) { const hw = y < 5 ? y : 6; px(8 - hw, y, d, hw * 2, 1); px(9 - hw, y, m, hw * 2 - 2, 1); }
+        px(5, 4, l, 2, 6); px(3, 8, OUT, 10, 2); px(4, 8, '#1a1410', 8, 1); px(7, 7, d, 2, 5); px(7, 1, d, 2, 2); break;
+      case 'amuleto':
+        for (let k = 0; k < 6; k++) { px(3 + k, 1 + k, '#e0b030'); px(12 - k, 1 + k, '#e0b030'); }
+        px(5, 7, m, 6, 6); px(6, 8, gem, 4, 4); px(6, 8, '#ffffff', 1, 1); o(5, 13); o(10, 13); break;
+      case 'anel':
+        for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const r = x * x + y * y; if (r <= 16 && r >= 7) px(8 + x, 9 + y, y < 0 ? l : m); }
+        px(6, 2, gem, 4, 3); px(6, 2, '#ffffff', 1, 1); o(5, 2); o(10, 2); break;
+    }
+  });
+  cache.set(key, c);
+  return c;
+}
+export function itemIconURL(it) { const key = 'url:item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : ''); let u = urlCache.get(key); if (!u) { u = itemIcon(it).toDataURL(); urlCache.set(key, u); } return u; }
 export function iconURL(name) {
   if (name.startsWith('person:')) return icon(name).toDataURL();
   let u = urlCache.get(name);

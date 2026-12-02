@@ -3,7 +3,8 @@ import { POWERS, CATS } from './powers.js';
 import { TILE, TRAITS, SKILLS, SKILL_LABEL, RACES, TILE_NAMES, OBJ_NAMES, RES_ICON, RES_NAMES, BUILDINGS, DAY_TICKS } from './config.js';
 import { drawPortrait } from './sprites.js';
 import { ANIMAL_NAMES } from './units.js';
-import { ico, iconURL, LOG_ICON } from './icons.js';
+import { ico, iconURL, LOG_ICON, itemIconURL } from './icons.js';
+import { stats, xpNext, SLOT_NAME, RARITY, MATERIALS } from './items.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -41,6 +42,7 @@ export class UI {
       if (b.dataset.view === 'globe') { this.app.setMode(this.app.mode === 'globe' ? 'local' : 'globe'); }
     }));
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') this.closeModal(); });
+    document.addEventListener('pointerdown', e => { if (this.ttRef && !e.target.closest('[data-item]') && !e.target.closest('#tooltip')) this.hideTooltip(); });
     const mm = $('#minimap');
     const mmMove = e => {
       const r = mm.getBoundingClientRect();
@@ -121,6 +123,7 @@ export class UI {
     if (kind === 'chronicle') { this.unread = 0; $('#chron-dot').classList.add('hidden'); }
   }
   closePanel() {
+    this.hideTooltip();
     this.view = null; this.follow = null;
     $('#panel').classList.add('hidden');
     this.app.renderer.selected = null; this.app.renderer.selectedBuilding = null;
@@ -130,7 +133,7 @@ export class UI {
     if (!this.view) return;
     const body = $('#panel-body');
     // evita perder o scroll/seleção enquanto o usuário interage
-    if (!force && (body.matches(':hover') && this.view.kind === 'chronicle')) return;
+    if (!force && ((body.matches(':hover') && this.view.kind === 'chronicle') || this.ttRef)) return;
     const st = body.scrollTop;
     const v = this.view;
     let title = '', html = '';
@@ -154,6 +157,14 @@ export class UI {
     body.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => { const [x, y, uid] = el.dataset.goto.split(',').map(Number); const u = uid ? this.g.unitById(uid) : null; if (u && !u.dead) this.selectUnit(u, true); else if (!isNaN(x)) this.app.focus(x, y); }));
     body.querySelectorAll('[data-filter]').forEach(el => el.addEventListener('click', () => { this.chronFilter = el.dataset.filter; this.render(true); }));
     if (v.kind === 'globe') this.app.globeUI.bindPanel(body, v.ref, gf);
+    body.querySelectorAll('[data-tab]').forEach(el => el.addEventListener('click', () => { this.unitTab = el.dataset.tab; this.hideTooltip(); this.render(true); }));
+    body.querySelectorAll('[data-item]').forEach(el => {
+      const show = () => { const it = this.findItem(el.dataset.item); if (it) this.showTooltip(it, el); };
+      el.addEventListener('click', e => { e.stopPropagation(); if (this.ttRef === el.dataset.item) this.hideTooltip(); else show(); });
+      el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(); }); el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this.hideTooltip(); });
+    });
+    const dc = body.querySelector('canvas.dollcv');
+    if (dc && v.kind === 'unit') drawPortrait(dc, v.ref.look, v.ref.gear);
     body.querySelectorAll('[data-tile]').forEach(el => el.addEventListener('click', () => this.app.showTile(+el.dataset.tile)));
     const fb = body.querySelector('#btn-follow');
     if (fb) fb.addEventListener('click', () => { this.follow = this.follow ? null : v.ref; this.render(); });
@@ -186,46 +197,113 @@ export class UI {
         <div class="btns"><button class="btn" id="btn-follow">${this.follow === u ? 'Parar de seguir' : 'Seguir com a câmera'}</button></div>`];
     }
     const k = g.kingdoms.get(u.kingdom);
+    const tab = this.unitTab || 'ficha';
     const mood = u.mood;
     const moodTxt = mood > 75 ? 'Feliz' : mood > 50 ? 'Contente' : mood > 30 ? 'Estressado' : mood > 15 ? 'Infeliz' : 'À beira do colapso';
-    const partner = u.partner ? g.unitById(u.partner) : null;
-    const traits = (u.traits || []).map(t => `<span class="chip" title="${esc(TRAITS[t]?.desc || '')}">${esc(TRAITS[t]?.name || t)}</span>`).join('');
-    const skills = SKILLS.map(s => this.bar(SKILL_LABEL[s], u.skills[s] / 20 * 100, '#8fb8ff', Math.floor(u.skills[s]))).join('');
-    const rels = Object.entries(u.rel).map(([id, v]) => [g.unitById(+id), v]).filter(([o]) => o && !o.dead).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 6);
-    const relHtml = rels.map(([o, v]) => {
-      let tag = v > 60 ? 'Melhor amigo(a)' : v > 25 ? 'Amigo(a)' : v < -50 ? 'Rival' : v < -20 ? 'Desafeto' : 'Conhecido(a)';
-      if (o.id === u.partner) tag = 'Cônjuge';
-      else if (u.children.includes(o.id)) tag = 'Filho(a)';
-      else if (u.parents.includes(o.id)) tag = 'Pai/Mãe';
-      return `<div class="li click" data-unit="${o.id}"><span>${esc(o.fullName)}</span><span class="muted">${tag} (${v > 0 ? '+' : ''}${Math.round(v)})</span></div>`;
-    }).join('');
-    const thoughts = u.thoughts.map(t => `<span class="chip ${t.val >= 0 ? 'good' : 'bad'}">${esc(t.text)} ${t.val > 0 ? '+' : ''}${t.val}</span>`).join('')
-      + (u.food < 25 ? '<span class="chip bad">Com fome -12</span>' : '') + (u.rest < 20 ? '<span class="chip bad">Exausto(a) -8</span>' : '')
-      + (u.blessed > 0 ? '<span class="chip good">Abençoado(a) +15</span>' : '');
-    const children = u.children.map(id => g.unitById(id)).filter(Boolean);
+    const st = stats(u);
+    const lvl = u.level || 1, need = xpNext(lvl), xpPct = Math.min(100, (u.xp || 0) / need * 100);
     const status = u.dead ? `Morto(a) (${u.deathCause || '?'})` : u.inside ? (u.job?.type === 'sleep' ? 'Dormindo em casa' : 'Dentro de uma construção') : (u.job ? u.status : 'Parado(a)');
-    const gear = u.gear?.weapon ? ({ sw01: 'Espada', ax01: 'Machado', mc01: 'Maça' }[u.gear.weapon] + (u.gear.shield ? ' e escudo' : '')) : 'Desarmado(a)';
-    return [u.fullName, `
-      <div class="row"><canvas class="portrait" width="72" height="72"></canvas>
-      <div style="min-width:0">
-        <div class="big">${u.role === 'king' ? ico('crown') + ' ' : ''}${esc(u.fullName)}</div>
-        <div class="muted">${RACE_SING[u.race] || u.race} • ${u.sex === 'm' ? 'Homem' : 'Mulher'} • ${Math.floor(u.age)} anos • ${ROLE[u.isChild ? 'child' : u.role] || ''}</div>
-        <div style="margin-top:4px">${this.kchip(k)}</div>
-      </div></div>
-      <div class="muted" style="margin-top:8px">${ico('scroll')} ${esc(status)}${u.pregnant ? ' • ' + ico('baby') + ' Grávida' : ''}${u.disease > 0 ? ' • ' + ico('plague') + ' Doente' : ''}</div>
-      <div class="bars">
-        ${this.bar('Vida', u.hp / u.maxHp * 100, '#4cd964', `${Math.ceil(u.hp)}`)}
-        ${u.race !== 'zombie' ? this.bar('Fome', u.food, '#e0a040') + this.bar('Energia', u.rest, '#6aa8ff') + this.bar('Humor', mood, mood > 50 ? '#6cc25a' : mood > 25 ? '#f2c14e' : '#e05a4a', mood) : ''}
+    const prof = u.prof === 'ferreiro' ? 'Ferreiro(a)' : (ROLE[u.isChild ? 'child' : u.role] || '');
+    const head = `
+      <div class="sheet-head">
+        <div class="frame-portrait"><canvas class="portrait" width="72" height="72"></canvas><span class="lvl-badge">${lvl}</span></div>
+        <div style="min-width:0;flex:1">
+          <div class="big">${u.role === 'king' ? ico('crown') + ' ' : ''}${esc(u.fullName)}</div>
+          <div class="muted">${RACE_SING[u.race] || u.race} • ${u.sex === 'm' ? 'Homem' : 'Mulher'} • ${Math.floor(u.age)} anos • ${prof}</div>
+          <div style="margin-top:4px">${this.kchip(k)}</div>
+          <div class="xpbar" title="Experiência"><b style="width:${xpPct}%"></b><span>Nível ${lvl} • ${Math.floor(u.xp || 0)}/${need} XP</span></div>
+        </div>
       </div>
-      ${u.race !== 'zombie' ? `<div class="muted">Humor: ${moodTxt} • ${ico('swords')} ${gear} • Abates: ${u.kills}</div>` : ''}
-      ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
-      ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}
-      <h4>Habilidades</h4><div class="bars">${skills}</div>
-      ${partner || children.length ? `<h4>Família</h4><div class="list">${partner ? `<div class="li click" data-unit="${partner.id}"><span>${ico('heart')} ${esc(partner.fullName)}</span><span class="muted">${partner.dead ? 'falecido(a)' : 'cônjuge'}</span></div>` : ''}${children.map(c => `<div class="li click" data-unit="${c.id}"><span>${esc(c.fullName)}</span><span class="muted">${c.dead ? 'falecido(a)' : Math.floor(c.age) + ' anos'}</span></div>`).join('')}</div>` : ''}
-      ${relHtml ? `<h4>Relações</h4><div class="list">${relHtml}</div>` : ''}
-      ${u.log.length ? `<h4>História</h4><div class="list">${u.log.slice(0, 12).map(l => `<div class="li"><span>${esc(l)}</span></div>`).join('')}</div>` : ''}
-      <div class="btns"><button class="btn" id="btn-follow">${this.follow === u ? 'Parar de seguir' : 'Seguir com a câmera'}</button></div>`];
+      <div class="hpline">${this.seg('Vida', u.hp / u.maxHp * 100, '#4cd964', `${Math.ceil(u.hp)}/${u.maxHp}`)}</div>
+      <div class="tabs">${[['ficha', 'Ficha'], ['equip', 'Equipamento'], ['hab', 'Habilidades'], ['social', 'Vida social']].map(([id, n]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    let body = '';
+    if (tab === 'ficha') {
+      const traits = (u.traits || []).map(t => `<span class="chip" title="${esc(TRAITS[t]?.desc || '')}">${esc(TRAITS[t]?.name || t)}</span>`).join('');
+      const thoughts = u.thoughts.map(t => `<span class="chip ${t.val >= 0 ? 'good' : 'bad'}">${esc(t.text)} ${t.val > 0 ? '+' : ''}${t.val}</span>`).join('')
+        + (u.food < 25 ? '<span class="chip bad">Com fome -12</span>' : '') + (u.rest < 20 ? '<span class="chip bad">Exausto(a) -8</span>' : '')
+        + (u.blessed > 0 ? '<span class="chip good">Abençoado(a) +15</span>' : '');
+      body = `
+        <div class="muted" style="margin:8px 0">${ico('scroll')} ${esc(status)}${u.pregnant ? ' • ' + ico('baby') + ' Grávida' : ''}${u.disease > 0 ? ' • ' + ico('plague') + ' Doente' : ''}</div>
+        <div class="attrs">
+          <div><span>${ico('swords')}</span><b>${(3.5 + st.atk * 0.9).toFixed(1)}</b><small>Ataque</small></div>
+          <div><span>${ico('shield')}</span><b>${st.def.toFixed(1)}</b><small>Defesa</small></div>
+          <div><span>${ico('heart')}</span><b>${u.maxHp}</b><small>Vida máx.</small></div>
+          <div><span>${ico('skull')}</span><b>${u.kills || 0}</b><small>Abates</small></div>
+        </div>
+        ${u.race !== 'zombie' ? `<div class="bars">${this.bar('Fome', u.food, '#e0a040')}${this.bar('Energia', u.rest, '#6aa8ff')}${this.bar('Humor', mood, mood > 50 ? '#6cc25a' : mood > 25 ? '#f2c14e' : '#e05a4a', mood)}</div><div class="muted">Humor: ${moodTxt}</div>` : ''}
+        ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
+        ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}`;
+    } else if (tab === 'equip') {
+      const slot = sl => { const it = u.equip?.[sl]; return `<div class="slot ${sl} ${it ? 'r' + it.rarity : 'empty'}" ${it ? `data-item="${u.id}:${sl}"` : ''}>${it ? `<img src="${itemIconURL(it)}" alt="">` : `<i>${SLOT_NAME[sl]}</i>`}</div>`; };
+      const bag = (u.bag || []).map((it, i) => `<div class="slot r${it.rarity}" data-item="${u.id}:bag${i}"><img src="${itemIconURL(it)}" alt=""></div>`);
+      while (bag.length < 6) bag.push('<div class="slot empty"></div>');
+      body = `
+        <div class="paperdoll">
+          ${slot('helmet')}${slot('weapon')}
+          <div class="doll"><canvas class="dollcv" width="96" height="96"></canvas></div>
+          ${slot('shield')}${slot('armor')}${slot('trinket')}
+        </div>
+        <div class="muted center">Toque num item para ver detalhes</div>
+        <h4>Mochila</h4><div class="bag">${bag.join('')}</div>
+        <div class="coins">${ico('gold')} ${u.coins || 0} moedas</div>`;
+    } else if (tab === 'hab') {
+      body = `<div class="bars" style="margin-top:10px">${SKILLS.map(sk => this.bar(SKILL_LABEL[sk], (u.skills[sk] || 0) / 20 * 100, '#8fb8ff', Math.floor(u.skills[sk] || 0))).join('')}</div>`;
+    } else {
+      const partner = u.partner ? g.unitById(u.partner) : null;
+      const children = u.children.map(id => g.unitById(id)).filter(Boolean);
+      const rels = Object.entries(u.rel).map(([id, v]) => [g.unitById(+id), v]).filter(([o]) => o && !o.dead).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 6);
+      const relHtml = rels.map(([o, v]) => {
+        let tagv = v > 60 ? 'Melhor amigo(a)' : v > 25 ? 'Amigo(a)' : v < -50 ? 'Rival' : v < -20 ? 'Desafeto' : 'Conhecido(a)';
+        if (o.id === u.partner) tagv = 'Cônjuge'; else if (u.children.includes(o.id)) tagv = 'Filho(a)'; else if (u.parents.includes(o.id)) tagv = 'Pai/Mãe';
+        return `<div class="li click" data-unit="${o.id}"><span>${esc(o.fullName)}</span><span class="muted">${tagv} (${v > 0 ? '+' : ''}${Math.round(v)})</span></div>`;
+      }).join('');
+      body = `
+        ${partner || children.length ? `<h4>Família</h4><div class="list">${partner ? `<div class="li click" data-unit="${partner.id}"><span>${ico('heart')} ${esc(partner.fullName)}</span><span class="muted">${partner.dead ? 'falecido(a)' : 'cônjuge'}</span></div>` : ''}${children.map(c => `<div class="li click" data-unit="${c.id}"><span>${esc(c.fullName)}</span><span class="muted">${c.dead ? 'falecido(a)' : Math.floor(c.age) + ' anos'}</span></div>`).join('')}</div>` : ''}
+        ${relHtml ? `<h4>Relações</h4><div class="list">${relHtml}</div>` : '<div class="muted" style="margin-top:10px">Ainda sem laços.</div>'}
+        ${u.log.length ? `<h4>História</h4><div class="list">${u.log.slice(0, 14).map(l => `<div class="li"><span>${esc(l)}</span></div>`).join('')}</div>` : ''}`;
+    }
+    return [u.fullName, head + body + `<div class="btns"><button class="btn" id="btn-follow">${this.follow === u ? 'Parar de seguir' : 'Seguir com a câmera'}</button></div>`];
   }
+  seg(label, v, color, txt) { return `<div class="seg-bar"><span>${label}</span><div class="bar hpseg"><b style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></b></div><em>${txt}</em></div>`; }
+
+  // ---------- tooltip de item ----------
+  findItem(ref) {
+    const [uid, key] = ref.split(':');
+    if (uid === 'k') { const k = this.g.kingdoms.get(this.g.colonyKid); return k?.armory.find(it => it.id === +key); }
+    const u = this.g.unitById(+uid);
+    if (!u) return null;
+    if (key.startsWith('bag')) return u.bag?.[+key.slice(3)];
+    return u.equip?.[key];
+  }
+  itemTooltipHtml(it) {
+    const R = RARITY[it.rarity], M = MATERIALS[it.material];
+    const line = (icon, v, name) => v ? `<div class="tt-stat">${ico(icon)}<b>+${v}</b> ${name}</div>` : '';
+    const stars = Math.max(1, Math.min(5, Math.round((it.quality - 0.75) / 0.12)));
+    return `<div class="tt" style="--rc:${R.color}">
+      <div class="tt-head"><div class="tt-icon r${it.rarity}"><img src="${itemIconURL(it)}" alt=""></div>
+        <div><div class="tt-name">${esc(it.name)}</div><div class="tt-type">${esc(it.typeName)} • ${SLOT_NAME[it.slot]}</div><div class="tt-rar">${R.name}</div></div></div>
+      <div class="tt-sep"></div>
+      ${line('swords', it.atk, 'Ataque')}${line('shield', it.def, 'Defesa')}${line('heart', it.hp, 'Vida')}
+      <div class="tt-q">Qualidade ${'<i class="on"></i>'.repeat(stars)}${'<i></i>'.repeat(5 - stars)}</div>
+      <div class="tt-flavor">“${esc(it.flavor || '')}”</div>
+      <div class="tt-sep"></div>
+      ${it.crafter ? `<div class="tt-maker">${ico('hammer')} Forjado por <b>${esc(it.crafter.name)}</b></div><div class="tt-sub">na Ferraria de ${esc(it.forge || '?')}${it.date ? ' • ' + esc(it.date) : ''}</div>` : `<div class="tt-maker">${ico('scroll')} ${esc(it.origin || 'Origem desconhecida')}</div>${it.date ? `<div class="tt-sub">${esc(it.date)}</div>` : ''}`}
+      ${it.looter ? `<div class="tt-sub">Tomado em batalha por ${esc(it.looter)}</div>` : ''}
+      <div class="tt-val">${ico('gold')} ${it.value} de valor • ${esc(M ? M.name : '')}</div>
+    </div>`;
+  }
+  showTooltip(it, el) {
+    const tt = $('#tooltip');
+    tt.innerHTML = this.itemTooltipHtml(it);
+    tt.classList.remove('hidden');
+    const r = el.getBoundingClientRect(), tw = tt.offsetWidth, th = tt.offsetHeight;
+    let x = r.left + r.width / 2 - tw / 2, y = r.top - th - 10;
+    if (y < 8) y = r.bottom + 10;
+    x = Math.max(8, Math.min(innerWidth - tw - 8, x)); y = Math.max(8, Math.min(innerHeight - th - 8, y));
+    tt.style.left = x + 'px'; tt.style.top = y + 'px';
+    this.ttRef = el.dataset.item;
+  }
+  hideTooltip() { $('#tooltip').classList.add('hidden'); this.ttRef = null; }
 
   buildingHtml(b) {
     const g = this.g;
@@ -238,10 +316,18 @@ export class UI {
       <div class="bars">${b.done ? this.bar('Integridade', b.hp / b.maxHp * 100, '#4cd964', Math.ceil(b.hp)) : this.bar('Construção', pct, '#e0a040', pct + '%')}</div>
       ${b.def.beds ? `<div class="muted">Camas: ${residents.length}/${b.def.beds}</div>` : ''}
       ${residents.length ? `<h4>Moradores</h4><div class="list">${residents.map(u => `<div class="li click" data-unit="${u.id}"><span>${u.role === 'king' ? ico('crown') + ' ' : ''}${esc(u.fullName)}</span><span class="muted">${Math.floor(u.age)} anos</span></div>`).join('')}</div>` : ''}
-      ${(b.type === 'hall' || b.type === 'storage') && k ? `<h4>Estoque do reino</h4>${this.stockHtml(k)}` : ''}`];
+      ${(b.type === 'hall' || b.type === 'storage') && k ? `<h4>Estoque do reino</h4>${this.stockHtml(k)}` : ''}
+      ${b.type === 'smithy' && k ? this.armoryHtml(k) : ''}`];
   }
   stockHtml(k) {
     return `<div class="stock">${['food', 'wood', 'stone', 'iron', 'gold'].map(r => `<div title="${RES_NAMES[r]}">${ico(RES_ICON[r])}<b>${Math.floor(k.stock[r] || 0)}</b></div>`).join('')}</div>`;
+  }
+  armoryHtml(k) {
+    const smith = this.g.unitById(k.smith);
+    const items = (k.armory || []).map(it => `<div class="slot r${it.rarity}" data-item="k:${it.id}"><img src="${itemIconURL(it)}" alt=""></div>`).join('');
+    return `<h4>Ferraria e arsenal</h4>
+      <div class="li ${smith ? 'click' : ''}" ${smith ? `data-unit="${smith.id}"` : ''}><span>${ico('hammer')} ${smith ? esc(smith.fullName) : 'Sem ferreiro'}</span><span class="muted">${smith ? `Ferraria ${Math.floor(smith.skills.forja || 0)} • ${k.forged || 0} itens forjados` : (k.findBuilding('smithy') ? '' : 'construa uma ferraria')}</span></div>
+      ${items ? `<div class="bag" style="margin-top:6px">${items}</div>` : '<div class="muted" style="margin-top:6px">Arsenal vazio.</div>'}`;
   }
   kingdomHtml(k) {
     const g = this.g;
@@ -269,6 +355,7 @@ export class UI {
       ${this.stockHtml(k)}
       <h4>Cidades</h4><div class="list">${k.towns.map(t => `<div class="li click" data-goto="${t.x * TILE},${t.y * TILE}"><span>${ico('house')} ${esc(t.name)}</span><span class="muted">raio ${t.r}</span></div>`).join('')}</div>
       <h4>Construções</h4><div class="chips">${Object.entries(counts).map(([t, n]) => `<span class="chip">${BUILDINGS[t].name} ×${n}</span>`).join('')}</div>
+      ${this.armoryHtml(k)}
       ${rels ? `<h4>Diplomacia</h4><div class="list">${rels}</div>` : ''}`];
   }
   kingdomsHtml() {

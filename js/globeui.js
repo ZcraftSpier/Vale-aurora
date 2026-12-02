@@ -72,7 +72,17 @@ export class GlobeUI {
       if (z <= 0.05) continue;
       this.arc(ctx, null, t.b, W, H, t.kind === 'raid' || t.mission === 'war' ? 'rgba(255,80,70,0.6)' : 'rgba(255,240,180,0.45)', dpr, p);
       const s = 16 * dpr;
-      ctx.drawImage(icon(TRAV_ICON[t.kind] || (t.mission === 'settle' ? 'people' : 'chest')), Math.round(x - s / 2), Math.round(y - s / 2), s, s);
+      ctx.drawImage(icon(t.mission === 'dungeon' ? 'dungeon' : TRAV_ICON[t.kind] || (t.mission === 'settle' ? 'people' : 'chest')), Math.round(x - s / 2), Math.round(y - s / 2), s, s);
+    }
+    // masmorras
+    for (const d of ws.dungeons) {
+      const [x, y, z] = this.view.project(P.pos[d.tile], W, H);
+      if (z <= 0.05) continue;
+      const s = 18 * dpr * Math.min(1.4, 0.8 + this.view.zoom * 0.25);
+      ctx.globalAlpha = d.cleared ? 0.45 : 1;
+      ctx.drawImage(icon('dungeon'), Math.round(x - s / 2), Math.round(y - s), s, s);
+      ctx.globalAlpha = 1;
+      if (this.sel === d.tile || this.view.zoom > 2) { ctx.font = `${Math.round(10 * dpr)}px 'Pixelify Sans', sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(10,12,20,0.75)'; const tw = ctx.measureText(d.name).width; ctx.fillRect(x - tw / 2 - 3 * dpr, y + 2 * dpr, tw + 6 * dpr, 13 * dpr); ctx.fillStyle = '#ff9a7a'; ctx.fillText(d.name, x, y + 12 * dpr); }
     }
     // assentamentos
     ctx.textAlign = 'center';
@@ -148,6 +158,7 @@ export class GlobeUI {
     const ws = this.ws, P = ws.planet, lf = ws.local;
     const b = BIOMES[P.biome[i]];
     const f = [...ws.factions.values()].find(x => !x.dead && x.tile === i);
+    const dg = ws.dungeons.find(d => d.tile === i);
     const days = lf ? (P.tileDist(lf.tile, i) * 260 / 1200).toFixed(1) : '?';
     let html = `<div class="list">
       <div class="li"><span>Bioma</span><span>${b.name}</span></div>
@@ -186,6 +197,19 @@ export class GlobeUI {
         if (lf && f.kind === 'kingdom') btns.push(`<button class="btn" data-act="caravan">${ico('chest')} Atrair caravana</button>`);
         btns.push(`<button class="btn" data-act="smite">${ico('meteor')} Cataclismo</button>`);
       }
+    } else if (dg) {
+      title = dg.name;
+      const lf2 = ws.local;
+      const away = ws.travelers.some(t => t.dungeon === dg.id) || ws.groups.some(gr => gr.dungeon === dg.id);
+      html = `<div class="row" style="gap:8px"><span class="kchip">${ico('dungeon')} Masmorra</span><span class="kchip">${'<span class="star on"></span>'.repeat(dg.level)}${'<span class="star"></span>'.repeat(Math.max(0, 6 - dg.level))}</span></div>` + html;
+      html += `<h4>Exploração</h4><div class="list">
+        <div class="li"><span>Situação</span><span>${dg.cleared ? 'Saqueada (por enquanto)' : 'Inexplorada'}</span></div>
+        <div class="li"><span>Salões</span><span>${dg.rooms}</span></div>
+        <div class="li"><span>Habitantes</span><span>${esc(dg.mobs.join(', '))}</span></div>
+        <div class="li"><span>Guardião</span><span>${esc(dg.boss)}</span></div>
+        <div class="li"><span>Expedições</span><span>${dg.visits}${away ? ' (uma a caminho)' : ''}</span></div>
+      </div>`;
+      if (lf2 && !dg.cleared && !away) btns.push(`<button class="btn primary" data-act="dungeon">${ico('swords')} Enviar aventureiros</button>`);
     } else if (P.habitable(i)) {
       btns.push(`<button class="btn" data-act="godfound">${ico('sparkle')} Criar um novo povo aqui</button>`);
     }
@@ -213,6 +237,13 @@ export class GlobeUI {
         if (army.length < 2) { app.ui.toast('Soldados insuficientes (mínimo 2)'); return; }
         if (f.kind === 'kingdom' && !ws.atWar(f, ws.local)) ws.godWar(f);
         ws.sendOut(g, 'war', f, army, {}); app.setMode('local');
+      }
+      if (a === 'dungeon' && k) {
+        const dg = ws.dungeons.find(d => d.tile === i);
+        const heroes = k.members.filter(u => !u.isChild && !u.groupId && u.role !== 'king' && u.id !== k.smith && u.hp > u.maxHp * 0.6).sort((a, b) => ((b.level || 1) + (b.role === 'soldier' ? 2 : 0)) - ((a.level || 1) + (a.role === 'soldier' ? 2 : 0))).slice(0, 4);
+        if (heroes.length < 2) { app.ui.toast('Aventureiros insuficientes (mínimo 2)'); return; }
+        ws.sendOut(g, 'dungeon', { id: -1, tile: dg.tile, name: dg.name, dungeon: dg.id }, heroes, {});
+        app.setMode('local'); return;
       }
       if (a === 'war') ws.godWar(f);
       if (a === 'peace') ws.godPeace(f);

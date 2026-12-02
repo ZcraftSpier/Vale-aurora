@@ -6,6 +6,7 @@ import { Kingdom, Building, setIds, getIds } from './kingdoms.js';
 import { Game, setTownId, getTownId, clearTimers } from './game.js';
 import { WorldSim } from './worldsim.js';
 import { rng } from './util.js';
+import { ensureRpg, syncGear, getItemId, setItemId } from './items.js';
 
 const KEY = 'vale-aurora-save-v2';
 
@@ -66,6 +67,7 @@ export function deserializeLocal(d, g) {
     Object.assign(u, ud);
     u.path = null; u.dest = -1; u.pendingHit = null;
     if (u.job) { u.job.stage = 0; u.job.dest = undefined; }
+    ensureRpg(u); if (u.equip && Object.keys(u.equip).length) syncGear(u); u.tool = null;
     if (shift) { for (const t of u.thoughts || []) t.until += shift; if (u.pregnant) u.pregnant += shift; u.lastAttackT += shift; u.groupId = null; if (u.raider || u.wf) { u.dead = true; u.left = true; u.deadT = 1e6; } }
     g.units.push(u); g.unitMap.set(u.id, u);
   }
@@ -77,7 +79,7 @@ export function serialize(g) {
   return JSON.stringify({
     v: 2, local: serializeLocal(g), ws: g.ws.serialize(),
     lastDay: g.lastDay, lastSeason: g.lastSeason, weather: g.weather, stats: g.stats, rng: rng.s,
-    ids: { unit: getNextId(), bk: getIds(), town: getTownId() },
+    ids: { unit: getNextId(), bk: getIds(), town: getTownId(), item: getItemId() },
     chronicle: g.chronicle.slice(0, 200),
   });
 }
@@ -90,6 +92,7 @@ export function deserialize(json) {
   g.weather = d.weather; g.stats = d.stats; g.chronicle = d.chronicle || [];
   rng.s = d.rng || 1;
   g.ws = WorldSim.deserialize(d.ws); g.ws.g = g;
+  if (d.ids.item) setItemId(d.ids.item);
   setNextId(d.ids.unit); setIds(d.ids.bk[0], d.ids.bk[1]); setTownId(d.ids.town);
   deserializeLocal(d.local, g);
   return g;

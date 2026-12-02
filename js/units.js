@@ -3,6 +3,7 @@ import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree
 import { rng, makeName, makeSurname, clamp } from './util.js';
 import { ANIMS, animDuration } from './sprites.js';
 import { findPath } from './path.js';
+import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear } from './items.js';
 
 let NEXT_ID = 1;
 export function setNextId(n) { NEXT_ID = n; }
@@ -69,11 +70,15 @@ export class Unit {
     this.lifespan = o.lifespan || (life[0] + rng.next() * (life[1] - life[0]));
     this.look = o.look || makeLook(race, this.sex);
     this.gear = o.gear || null;
-    this.maxHp = 40 * (RACES[race]?.str || 1) * (this.traits.includes('robusto') ? 1.4 : this.traits.includes('fragil') ? 0.7 : 1);
-    if (race === 'zombie') this.maxHp = 32;
+    this.baseHp = Math.round(40 * (RACES[race]?.str || 1) * (this.traits.includes('robusto') ? 1.4 : this.traits.includes('fragil') ? 0.7 : 1));
+    this.maxHp = this.baseHp;
+    this.level = o.level || (this.age >= 16 ? rng.int(1, 3) : 1); this.xp = 0; this.equip = {}; this.bag = []; this.coins = rng.int(0, 5);
+    ensureRpg(this);
+    if (race === 'zombie') this.baseHp = 32;
+    refreshMaxHp(this);
     this.hp = this.maxHp;
     if (race === 'zombie') { this.faction = 'undead'; this.food = 100; }
-    if (race === 'bandit') { this.faction = 'bandit'; this.gear = this.gear || { weapon: rng.pick(['ax01', 'mc01', 'sw01']), wv: rng.int(1, 3) }; }
+    if (race === 'bandit') { this.faction = 'bandit'; if (!this.equip.weapon) { equipItem(this, makeItem({ base: rng.pick(['machado', 'maca', 'espada']), material: rng.pick(['bronze', 'ferro']), rarity: 0 })); if (rng.chance(0.4)) equipItem(this, makeItem({ base: 'gibao', material: 'couro', rarity: 0 })); this.hp = this.maxHp; } }
   }
   _initAnimal(o) {
     const st = ANIMAL_STATS[this.species];
@@ -126,7 +131,7 @@ export class Unit {
   }
   opinion(id) { return this.rel[id] || 0; }
   changeOpinion(id, d) { this.rel[id] = clamp((this.rel[id] || 0) + d, -100, 100); }
-  gainXp(s, a) { if (this.skills[s] !== undefined) this.skills[s] = Math.min(20, this.skills[s] + a); }
+  gainXp(s, a) { if (this.skills[s] !== undefined) this.skills[s] = Math.min(20, this.skills[s] + a); if (this.isPerson) addXp(this, a * 55, this._gref); }
   note(g, text) { this.log.unshift(`${g.dateShort()}: ${text}`); if (this.log.length > 30) this.log.pop(); }
 
   // ---------- animação ----------
@@ -214,7 +219,7 @@ export class Unit {
   // ---------- ciclo ----------
   update(g) {
     if (this.dead) { this.animT += TICK_MS; this.deadT++; return; }
-    this._w = g.world.w;
+    this._w = g.world.w; this._gref = g;
     this.animT += TICK_MS;
     if (this.lock > 0) { this.lock -= TICK_MS; if (this.lock < 0) this.lock = 0; }
     if (this.atkCd > 0) this.atkCd--;
@@ -325,6 +330,7 @@ export class Unit {
     if (this.food < 45) return this.setJob({ type: 'eat' }, 'Indo comer');
     if (this.rest < 15 || (g.isNight && this.rest < 65 && !(this.role === 'soldier' && k?.atWar() && this.rest > 30))) return this.setJob({ type: 'sleep' }, 'Indo dormir');
     if (this.carry) return this.setJob({ type: 'haul' }, 'Carregando recursos');
+    if (this.gearTask && k) { const it = k.armory.find(x => x.id === this.gearTask); if (!it) this.gearTask = 0; else return this.setJob({ type: 'fetch_gear', item: it.id }, `Indo buscar ${it.name}`); }
     if (!k) { // sem reino
       if (rng.chance(0.5)) return this.setJob({ type: 'forage' }, 'Coletando frutas');
       return this.setJob({ type: 'wander' }, 'Vagando');
@@ -389,8 +395,8 @@ export class Unit {
     if (!this.canReach(o)) return;
     let dmg;
     if (this.isPerson) {
-      const wmul = this.gear?.weapon === 'sw01' ? 1.6 + (this.gear.wv || 1) * 0.08 : this.gear?.weapon ? 1.3 : 0.8;
-      dmg = 5 * (RACES[this.race]?.str || 1) * (1 + this.skills.combate / 12) * wmul;
+      const st = stats(this);
+      dmg = (3.5 + st.atk * 0.9) * (RACES[this.race]?.str || 1) * (1 + this.skills.combate / 15) * (1 + (this.level || 1) * 0.03);
       if (this.has('agressivo')) dmg *= 1.15;
       if (this.isChild) dmg *= 0.3;
       if (this.blessed > 0) dmg *= 1.3;
@@ -398,11 +404,12 @@ export class Unit {
     dmg *= 0.75 + rng.next() * 0.5;
     // defesa
     if (o.isPerson && !o.lock) {
-      const block = o.gear?.shield ? 0.28 : 0;
+      const block = o.equip?.shield ? 0.18 + o.equip.shield.def * 0.012 : o.gear?.shield ? 0.2 : 0;
       const evade = 0.04 + o.skills.combate * 0.008;
       if (rng.chance(block)) { o.setAnim('parry', 250); o.faceTo(this.x, this.y); g.fx.spark(o.x, o.y - 14); dmg *= 0.15; }
       else if (rng.chance(evade)) { o.setAnim('evade', 250); dmg = 0; }
     }
+    if (o.isPerson) { const od = stats(o); dmg /= 1 + od.def * 0.05 + (o.level || 1) * 0.01; }
     if (dmg > 0) o.damage(g, dmg, this, 'combate');
     if (this.isPerson) this.gainXp('combate', 0.04);
   }
@@ -415,7 +422,7 @@ export class Unit {
       // revide
       if (!this.job || (this.job.type !== 'fight' && this.job.type !== 'flee')) {
         if (this.isPerson && (this.isChild || this.has('covarde'))) this.startFlee(g, by.x, by.y);
-        else if (this.isPerson || !PREY.has(this.species) || this.species === 'boar') this.setJob({ type: 'fight', target: by.id }, `Lutando contra ${by.fullName}`);
+        else if (this.isPerson || !PREY.has(this.species) || this.species === 'boar') this.setJob({ type: 'fight', target: by.id, brawl: this.isPerson && by.isPerson && by.kingdom === this.kingdom && this.kingdom >= 0 }, `Lutando contra ${by.fullName}`);
         else this.startFlee(g, by.x, by.y);
       }
       if (this.isPerson && by.isPerson && by.kingdom === this.kingdom && this.kingdom >= 0) this.changeOpinion(by.id, -10);
@@ -427,7 +434,7 @@ export class Unit {
     this.dead = true; this.hp = 0; this.job = null; this.path = null; this.inside = false;
     this.deathCause = cause;
     if (this.isPerson) { this.setAnim('dead'); } else this.frame = 0;
-    if (killer) { killer.kills++; if (killer.isPerson) killer.gainXp('combate', 0.3); }
+    if (killer) { killer.kills++; if (killer.isPerson) { killer.gainXp('combate', 0.3); addXp(killer, 20 + (this.level || 1) * 6 + (this.species === 'dragon' ? 800 : 0), g); } }
     g.onDeath(this, cause, killer);
   }
 
@@ -539,6 +546,44 @@ function randomNear(g, u, r, region = true) {
 }
 
 export const JOBS = {
+  forge(u, g, j) { // ferreiro trabalhando na bigorna
+    const b = g.buildings.get(j.b), k = g.kingdoms.get(u.kingdom);
+    if (!b || !b.done || !k) { u.tool = null; return true; }
+    if (j.stage === 0) { j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1; j.need = 260 / (1 + (u.skills.forja || 0) / 10); j.work = 0; }
+    if (j.stage === 1) { const r = u.walkTo(g, j.spot, false, true); if (r === 'fail') return true; if (r !== 'arrived') return false; j.stage = 2; }
+    u.faceTo((b.x + 0.6) * TILE, (b.y + b.h) * TILE);
+    u.tool = { weapon: 'mc01', wv: 3 };
+    if (u.lock <= 0) { u.setAnim('chop', animDuration('chop')); g.fx.spark(u.x + (u.dir === 3 ? -12 : 12), u.y - 10); g.sound('hammer', u.x, u.y); }
+    j.work += u.workMul();
+    if (j.work >= j.need) {
+      u.tool = null;
+      const plan = k.forgePlan(g, u);
+      if (plan) k.forgeItem(g, u, plan);
+      return true;
+    }
+    return ++j.t > 1500;
+  },
+  fetch_gear(u, g, j) { // vai até a ferraria/armazém e equipa o item
+    const k = g.kingdoms.get(u.kingdom);
+    const it = k && k.armory.find(x => x.id === j.item);
+    if (!it) { u.gearTask = 0; return true; }
+    if (j.stage === 0) {
+      const b = k.findBuilding('smithy') || k.nearestStore(g, u);
+      if (!b) { j.stage = 2; } else { j.dest = b.door; j.stage = 1; }
+    }
+    if (j.stage === 1) { const r = u.walkTo(g, j.dest); if (r === 'walking') return false; j.stage = 2; }
+    k.armory = k.armory.filter(x => x !== it);
+    it.reserved = 0;
+    const old = equipItem(u, it);
+    if (old) { old.reserved = 0; if (k.armory.length < 12) k.armory.push(old); }
+    u.gearTask = 0;
+    u.note(g, `Equipou ${it.name}`);
+    u.addThought('equip', `Recebeu ${it.name}`, it.rarity >= 2 ? 10 : 4, 1.5, g);
+    g.fx.bubble(u, 'star');
+    if (it.rarity >= 3) g.log(`${u.fullName} empunha agora ${it.name}`, 'good', { x: u.x, y: u.y }, u.id);
+    return true;
+  },
+
   leave(u, g, j) { // sai do mapa pela borda na direção indicada
     if (j.dest === undefined) { j.dest = g.edgeTile(j.angle ?? 0); if (j.dest < 0) j.dest = -2; }
     let r = j.dest >= 0 ? u.walkTo(g, j.dest, !!j.run) : 'arrived';
@@ -786,7 +831,7 @@ export const JOBS = {
     const tx = (j.tile % w.w) * TILE + HT, ty = ((j.tile / w.w) | 0) * TILE + HT + 4;
     u.faceTo(tx, ty);
     if (Math.hypot(tx - u.x, ty - u.y) > TILE * 1.7) { j.stage = 0; return false; }
-    u.gear = u.gear && u.role === 'soldier' ? u.gear : { weapon: j.kind === 'wood' ? 'ax01' : 'mc01', wv: 1 };
+    u.tool = { weapon: j.kind === 'wood' ? 'ax01' : 'mc01', wv: 1 };
     if (u.lock <= 0) {
       u.setAnim('chop', animDuration('chop'));
       j.hits = (j.hits || 0) + u.workMul() * (1 + u.skills[j.skill] / 15);
@@ -804,7 +849,7 @@ export const JOBS = {
         else { res = j.obj === O.IRON ? 'iron' : j.obj === O.GOLD ? 'gold' : 'stone'; amt = res === 'stone' ? 9 : res === 'iron' ? 5 : 2; w.setObj(x, y, O.NONE); g.world.regionsDirty = true; }
         u.carry = { res, amt };
         g.claims.delete(j.tile);
-        if (u.role !== 'soldier') u.gear = null;
+        u.tool = null;
         u.job = null; u.setJob({ type: 'haul' }, 'Levando ' + res);
         return false;
       }
@@ -814,7 +859,7 @@ export const JOBS = {
 
   build(u, g, j) {
     const b = g.buildings.get(j.b);
-    if (!b || b.done || b.destroyed) { if (u.role !== 'soldier') u.gear = null; return true; }
+    if (!b || b.done || b.destroyed) { u.tool = null; return true; }
     if (j.stage === 0) {
       j.spot = b.workSpot(g, u);
       if (j.spot < 0) return true;
@@ -828,12 +873,12 @@ export const JOBS = {
     }
     const cx = (b.x + b.w / 2) * TILE, cy = (b.y + b.h / 2) * TILE;
     u.faceTo(cx, cy);
-    u.gear = { weapon: 'mc01', wv: 2 };
+    u.tool = { weapon: 'mc01', wv: 2 };
     if (u.lock <= 0) { u.setAnim('chop', animDuration('chop')); g.sound('hammer', u.x, u.y); }
     b.progress += 0.35 * u.workMul() * (1 + u.skills['construção'] / 12);
     u.gainXp('construção', 0.004);
-    if (b.progress >= b.def.work) { b.complete(g); if (u.role !== 'soldier') u.gear = null; return true; }
-    if (++j.t > 400) { if (u.role !== 'soldier') u.gear = null; return true; }
+    if (b.progress >= b.def.work) { b.complete(g); u.tool = null; return true; }
+    if (++j.t > 400) { u.tool = null; return true; }
     b.updateStage(g);
     return false;
   },
@@ -883,7 +928,7 @@ export const JOBS = {
       return true;
     }
     if (++j.t > 1200) return true;
-    if (!u.gear || !u.gear.weapon) u.gear = { weapon: 'sw01', wv: 1 };
+    if (!u.gear || !u.gear.weapon) u.tool = { weapon: 'sw01', wv: 1 };
     return JOBS.fight(u, g, Object.assign(j, { persist: true, hunt: true })) && false;
   },
 

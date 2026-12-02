@@ -1,6 +1,7 @@
 // Reinos, cidades e construções: economia, planejamento urbano, diplomacia e guerra.
 import { TILE, BUILDINGS, O, T, DAY_TICKS, isTree, isWater, RES_NAMES } from './config.js';
 import { rng, makePlace, makeKingdomName, KINGDOM_COLORS, clamp } from './util.js';
+import { makeItem, BASES, MATERIALS, itemPower, equipItem, stats, rollRarity, starterItem, SLOTS } from './items.js';
 
 let NEXT_BID = 1, NEXT_KID = 1;
 export function setIds(b, k) { NEXT_BID = b; NEXT_KID = k; }
@@ -139,6 +140,9 @@ export class Kingdom {
     this.gearLevel = o.gearLevel || 1;
     this.warTarget = null;
     this.history = o.history || [];
+    this.armory = o.armory || [];
+    this.smith = o.smith || 0;
+    this.forged = o.forged || 0;
   }
   get capital() { return this.towns[0]; }
   atWar() { const g = this._g; return this.wars.size > 0 || !!(g && g.ws && this.id === g.colonyKid && g.ws.local && g.ws.local.wars.length > 0); }
@@ -229,6 +233,7 @@ export class Kingdom {
     const king = g.unitById(this.king);
     if (!king || king.dead || king.kingdom !== this.id) this.crownNew(g);
     this.assignRoles(g);
+    this.smithing(g);
     // colheitas maduras esperando
     const w = g.world;
     this.ripe = 0;
@@ -245,7 +250,7 @@ export class Kingdom {
     if (!heir) return;
     this.king = heir.id;
     heir.role = 'king';
-    heir.gear = { weapon: 'sw01', wv: 4, shield: 'sh03', sv: 4 };
+    if (!heir.equip?.weapon) equipItem(heir, makeItem({ base: 'espada', material: 'ferro', rarity: 2, quality: 1.1, origin: `Relíquia da coroa de ${this.name}`, date: g.dateShort(), name: 'Espada Real' }));
     heir.note(g, 'Foi coroado(a)');
     heir.addThought('coroado', 'Foi coroado(a) rei/rainha', 25, 4, g);
     if (this.founded !== g.day || old) g.log(`${heir.fullName} foi coroado(a) soberano(a) de ${this.name}`, 'royal', { x: heir.x, y: heir.y }, heir.id);
@@ -258,22 +263,87 @@ export class Kingdom {
     const hasBarracks = !!this.findBuilding('barracks') || this.pop < 12;
     if (soldiers.length < want && hasBarracks) {
       const cand = adults.filter(u => u.role === 'worker' && !u.has('covarde')).sort((a, b) => b.skills.combate - a.skills.combate)[0];
-      if (cand) { cand.role = 'soldier'; this.equip(cand); cand.note(g, 'Alistou-se no exército'); }
+      if (cand) { cand.role = 'soldier'; cand.note(g, 'Alistou-se no exército'); }
     } else if (soldiers.length > want + 1) {
       const s = soldiers.sort((a, b) => a.skills.combate - b.skills.combate)[0];
-      s.role = 'worker'; s.gear = null;
+      s.role = 'worker';
     }
     for (const u of this.members) {
       if (u.role === 'child' && !u.isChild) u.role = 'worker';
-      if (u.role === 'soldier' && (!u.gear || !u.gear.shield)) this.equip(u);
     }
   }
-  equip(u) {
-    const lvl = this.findBuilding('smithy') ? Math.min(5, 2 + Math.floor(this.gearLevel)) : 1;
-    if (this.stock.iron >= 2) {
-      this.stock.iron -= 2;
-      u.gear = { weapon: 'sw01', wv: lvl, shield: rng.pick(['sh01', 'sh02', 'sh03']), sv: lvl };
-    } else u.gear = { weapon: rng.pick(['ax01', 'mc01']), wv: 1, shield: this.stock.wood > 5 ? 'sh01' : null, sv: 1 };
+  // ---------------- ferraria ----------------
+  smithing(g) {
+    const smithy = this.findBuilding('smithy');
+    let smith = g.unitById(this.smith);
+    if (!smith || smith.dead || smith.kingdom !== this.id || smith.groupId) { smith = null; this.smith = 0; }
+    if (smithy && !smith) {
+      const cand = this.members.filter(u => !u.isChild && u.role === 'worker' && !u.groupId).sort((a, b) => (b.skills.forja || 0) - (a.skills.forja || 0))[0];
+      if (cand) { this.smith = cand.id; cand.prof = 'ferreiro'; cand.note(g, 'Tornou-se ferreiro(a)'); g.log(`${cand.fullName} tornou-se o(a) ferreiro(a) de ${this.name}`, 'build', { x: cand.x, y: cand.y }, cand.id); }
+    }
+    // distribui itens do arsenal para quem mais precisa
+    if (!this.armory.length) return;
+    const fighters = this.members.filter(u => !u.isChild && !u.groupId).sort((a, b) => this.gearPriority(b) - this.gearPriority(a));
+    for (const it of this.armory) {
+      if (it.reserved && g.unitById(it.reserved)?.gearTask === it.id) continue;
+      it.reserved = 0;
+      for (const u of fighters) {
+        if (u.gearTask) continue;
+        if (u.role === 'worker' && this.gearPriority(u) < 2 && it.slot !== 'weapon' && it.slot !== 'armor') continue;
+        const cur = u.equip?.[it.slot];
+        if (itemPower(it) > itemPower(cur) * 1.12 + 0.5) { it.reserved = u.id; u.gearTask = it.id; break; }
+      }
+    }
+  }
+  gearPriority(u) { return (u.role === 'king' ? 6 : u.role === 'soldier' ? 4 : 0) + (u.level || 1) * 0.3 + (u.skills.combate || 0) * 0.1; }
+  // decide o que forjar a seguir (ou null)
+  forgePlan(g, smith) {
+    const s = this.stock, skill = smith.skills.forja || 0;
+    const fighters = this.members.filter(u => !u.isChild && (u.role === 'soldier' || u.role === 'king'));
+    const militia = this.members.filter(u => !u.isChild && u.role === 'worker').slice(0, Math.ceil(this.pop / 3));
+    const inArmory = slot => this.armory.filter(it => it.slot === slot && !it.reserved).length;
+    const lacking = (list, slot) => list.filter(u => !u.equip?.[slot]).length - inArmory(slot);
+    let slot = null;
+    for (const sl of ['weapon', 'shield', 'armor', 'helmet']) if (lacking(fighters, sl) > 0) { slot = sl; break; }
+    if (!slot && lacking(militia, 'weapon') > 0) slot = 'weapon';
+    if (!slot && lacking(militia, 'armor') > 0 && rng.chance(0.5)) slot = 'armor';
+    if (!slot && s.gold >= 4 && skill >= 6 && inArmory('trinket') === 0 && rng.chance(0.3)) slot = 'trinket';
+    if (!slot && this.armory.length < 3 && s.iron > 25 && skill >= 5) slot = rng.pick(['weapon', 'shield', 'armor', 'helmet']); // melhorias
+    if (!slot) return null;
+    let base;
+    if (slot === 'weapon') base = this.race === 'orc' ? rng.pick(['machado', 'machado', 'maca']) : this.race === 'elf' ? rng.pick(['espada', 'espada', 'maca']) : rng.pick(['espada', 'machado', 'maca']);
+    else if (slot === 'shield') base = skill >= 10 ? 'paves' : skill >= 4 ? 'escudo' : 'broquel';
+    else if (slot === 'armor') base = skill >= 12 && s.iron >= 12 ? 'placas' : skill >= 5 && s.iron >= 7 ? 'cota' : 'gibao';
+    else if (slot === 'helmet') base = 'elmo';
+    else base = rng.pick(['amuleto', 'anel']);
+    let material;
+    if (BASES[base].soft) material = 'couro';
+    else if (BASES[base].jewel) material = skill >= 12 && this.race === 'elf' ? 'elfico' : 'ouro';
+    else if (this.race === 'elf' && skill >= 12 && s.gold >= 1 && s.iron >= 4) material = 'elfico';
+    else if (skill >= 8 && s.iron >= 6) material = 'aco';
+    else if (skill >= 3 && s.iron >= 3) material = 'ferro';
+    else material = 'bronze';
+    const M = MATERIALS[material];
+    const cost = { iron: M.iron * (slot === 'armor' ? 2 : 1), wood: 2, gold: M.gold || 0, food: BASES[base].soft ? 6 : 0 };
+    for (const [r, v] of Object.entries(cost)) if ((s[r] || 0) < v) return null;
+    return { base, material, cost, slot };
+  }
+  forgeItem(g, smith, plan) {
+    for (const [r, v] of Object.entries(plan.cost)) this.stock[r] -= v;
+    const skill = smith.skills.forja || 0;
+    const it = makeItem({ base: plan.base, material: plan.material, rarity: rollRarity(skill / 10), quality: 0.8 + skill * 0.02 + rng.next() * 0.2, crafter: { id: smith.id, name: smith.fullName }, forge: this.name, date: g.dateShort() });
+    this.armory.push(it);
+    this.forged++;
+    smith.gainXp('forja', 0.25 + it.rarity * 0.2);
+    if (it.rarity >= 2) g.log(`${smith.fullName} forjou ${it.name} (${['', '', 'raro', 'épico', 'LENDÁRIO'][it.rarity]})!`, 'good', { x: smith.x, y: smith.y }, smith.id);
+    return it;
+  }
+  // kit da terra natal
+  starterArmory(g) {
+    const d = g.dateShort();
+    const o = `Trazido da terra natal de ${this.name}`;
+    const w = this.race === 'orc' ? 'machado' : 'espada';
+    this.armory.push(starterItem(w, 'bronze', o, d), starterItem('maca', 'bronze', o, d), starterItem('broquel', 'bronze', o, d), starterItem('gibao', 'couro', o, d));
   }
 
   activeSites() { return [...this.buildingIds].map(id => this._g.buildings.get(id)).filter(b => b && !b.done); }
@@ -307,7 +377,7 @@ export class Kingdom {
     if (beds < this.pop + 1 && tryBuild('house')) return;
     if (count('storage') < this.towns.length && this.pop >= 5 && tryBuild('storage')) return;
     if (this.pop >= 10 && count('barracks') === 0 && tryBuild('barracks')) return;
-    if (this.pop >= 13 && count('smithy') === 0 && tryBuild('smithy')) return;
+    if (this.pop >= 8 && count('smithy') === 0 && tryBuild('smithy')) return;
     if (this.pop >= 16 && count('tavern') === 0 && tryBuild('tavern')) return;
     if (this.pop >= 20 && count('temple') === 0 && tryBuild('temple')) return;
     if ((this.atWar() || this.pop >= 18) && count('tower') < this.towns.length * 2 && rng.chance(0.3) && tryBuild('tower')) return;
@@ -385,6 +455,11 @@ export class Kingdom {
     const town = this.townOf(u) || this.capital;
     const s = this.stock;
     const opts = [];
+    if (u.id === this.smith) {
+      const smithy = this.findBuilding('smithy');
+      const plan = smithy && this.forgePlan(g, u);
+      if (plan) return { type: 'forge', b: smithy.id, plan, status: `Forjando ${BASES[plan.base].name.toLowerCase()} de ${MATERIALS[plan.material].name.toLowerCase()}` };
+    }
     // construções
     for (const b of this.activeSites()) {
       const builders = g.units.filter(o => o.job && o.job.type === 'build' && o.job.b === b.id).length;
@@ -398,7 +473,8 @@ export class Kingdom {
     const stoneNeed = s.stone < 40 + this.pop;
     if (woodNeed) opts.push({ p: 4 + u.skills.corte * 0.3 + (s.wood < 20 ? 3 : 0), gather: 'wood' });
     if (stoneNeed) opts.push({ p: 3 + u.skills['mineração'] * 0.3 + (s.stone < 15 ? 2 : 0), gather: 'stone' });
-    if (s.iron < 20) opts.push({ p: 2.5 + u.skills['mineração'] * 0.25, gather: 'iron' });
+    const smithy = this.findBuilding('smithy');
+    if (s.iron < (smithy ? 40 : 20)) opts.push({ p: (smithy ? 4.2 : 2.5) + u.skills['mineração'] * 0.25, gather: 'iron' });
     if (s.gold < 10 && this.pop > 8) opts.push({ p: 1.5, gather: 'gold' });
     if (foodNeed) {
       opts.push({ p: 4 + u.skills['caça'] * 0.3 + (s.food < this.pop * 2 ? 3 : 0), hunt: true });
@@ -486,7 +562,7 @@ export class Kingdom {
   }
   strength(g) {
     let s = 0;
-    for (const u of this.members) if (u.role === 'soldier' || u.role === 'king') s += 1 + u.skills.combate / 10 + (u.gear?.weapon === 'sw01' ? 0.5 : 0);
+    for (const u of this.members) if (u.role === 'soldier' || u.role === 'king') { const st = stats(u); s += 1 + u.skills.combate / 10 + (u.level || 1) * 0.1 + st.atk * 0.08 + st.def * 0.05; }
     return s + this.pop * 0.15;
   }
 
@@ -540,7 +616,7 @@ export class Kingdom {
   }
 
   serialize() {
-    return { id: this.id, race: this.race, color: this.color, name: this.name, stock: this.stock, rel: this.rel, wars: [...this.wars], warInfo: this.warInfo, king: this.king, founded: this.founded, aggression: this.aggression, gearLevel: this.gearLevel, towns: this.towns, dead: this.dead, history: this.history };
+    return { id: this.id, race: this.race, color: this.color, name: this.name, stock: this.stock, rel: this.rel, wars: [...this.wars], warInfo: this.warInfo, king: this.king, founded: this.founded, aggression: this.aggression, gearLevel: this.gearLevel, towns: this.towns, dead: this.dead, history: this.history, armory: this.armory, smith: this.smith, forged: this.forged };
   }
 }
 

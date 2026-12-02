@@ -4,6 +4,7 @@ import { TILE, HT, FT, DAY_TICKS, T, isWater, RACES } from './config.js';
 import { rng, makePlace, makeKingdomName, KINGDOM_COLORS, clamp } from './util.js';
 import { Planet, BIOMES } from './planet.js';
 import { Unit } from './units.js';
+import { makeItem, equipItem, randomLoot, stats, addXp, itemPower, refreshMaxHp } from './items.js';
 
 let NEXT_FID = 100, NEXT_TRAV = 1, NEXT_GROUP = 1;
 export function setWsIds(o) { NEXT_FID = o.fid; NEXT_TRAV = o.trav; NEXT_GROUP = o.group; }
@@ -39,6 +40,7 @@ export class WorldSim {
     this.groups = [];
     this.localFid = 0;
     this.news = [];
+    this.dungeons = [];
   }
   get local() { return this.factions.get(this.localFid); }
   fname(f) { return f ? f.name : '?'; }
@@ -81,6 +83,7 @@ export class WorldSim {
     }
     for (let k = 0; k < 2; k++) { const tile = this.freeTile(colonyTile, 3, 9, false); if (tile >= 0) this.createFaction({ kind: 'bandits', race: 'bandit', tile, pop: rng.int(8, 18), aggression: 1 }); }
     { const tile = this.freeTile(colonyTile, 6, 18, false); if (tile >= 0) this.createFaction({ kind: 'undead', race: 'zombie', tile, pop: rng.int(10, 25), aggression: 1 }); }
+    this.spawnDungeons(colonyTile, 6);
     for (const f of this.factions.values()) this.updateSoldiers(f);
     // relações iniciais
     const all = [...this.factions.values()];
@@ -212,6 +215,7 @@ export class WorldSim {
       const tile = this.freeTile(-1, 0, 99, true);
       if (tile >= 0) { const f = this.createFaction({ kind: 'kingdom', race: rng.pick(['human', 'elf', 'orc']), tile, pop: rng.int(15, 30), founded: g.day }); this.updateSoldiers(f); for (const o of all) if (o !== f) this.setRel(f, o, this.baseRel(f, o)); g.log(`Colonos fundaram um novo reino distante: ${f.name}`, 'kingdom', null, 0, { tile }); }
     }
+    for (const d of this.dungeons) if (d.cleared && g.day - d.clearedDay > 24 && rng.chance(0.1)) { d.cleared = false; d.level = Math.min(6, d.level + 1); d.rooms = 3 + d.level; g.log(`Criaturas voltaram a habitar ${d.name}, mais perigosas que antes`, 'danger', null, 0, { tile: d.tile }); }
     this.localDecisions(g);
   }
 
@@ -249,6 +253,13 @@ export class WorldSim {
         this.sendOut(g, 'war', e, army, {});
         break;
       }
+    }
+    // aventura em masmorras
+    if (k.pop >= 9 && !busy('dungeon') && rng.chance(0.18)) {
+      const heroes = adults.filter(u => u.hp > u.maxHp * 0.8 && u.id !== k.smith).sort((a, b) => ((b.level || 1) + (b.role === 'soldier' ? 2 : 0)) - ((a.level || 1) + (a.role === 'soldier' ? 2 : 0))).slice(0, 4);
+      const avg = heroes.reduce((a, u) => a + (u.level || 1), 0) / Math.max(1, heroes.length);
+      const d = this.dungeons.filter(d => !d.cleared && P.tileDist(d.tile, lf.tile) < 13 && d.level <= 1 + avg / 3).sort((a, b) => P.tileDist(a.tile, lf.tile) - P.tileDist(b.tile, lf.tile))[0];
+      if (d && heroes.length >= 3) this.sendOut(g, 'dungeon', { id: -1, tile: d.tile, name: d.name, dungeon: d.id }, heroes, {});
     }
     // colonização
     if (k.pop >= 26 && !busy('settle') && rng.chance(0.08) && s.food > 40 && s.wood > 40) {
@@ -315,7 +326,14 @@ export class WorldSim {
         const u = g.spawnPerson(race, p.x, p.y, { kingdom: -1, faction: race === 'bandit' ? 'bandit' : race === 'zombie' ? 'undead' : 'raider', age: rng.int(18, 40) });
         u.raider = true; u.wf = from.id; u.role = 'soldier';
         u.skills.combate = Math.min(20, u.skills.combate + rng.int(0, 3));
-        if (race !== 'zombie') u.gear = race === 'bandit' ? { weapon: rng.pick(['ax01', 'mc01', 'sw01']), wv: rng.int(1, 3) } : { weapon: 'sw01', wv: rng.int(1, 4), shield: rng.pick(['sh01', 'sh02', 'sh03']), sv: rng.int(1, 4) };
+        u.level = rng.int(1, 3) + Math.floor(g.day / 20);
+        if (race !== 'zombie' && race !== 'bandit') {
+          const mat = rng.pick(['bronze', 'ferro', 'ferro', 'aco']);
+          equipItem(u, makeItem({ base: from.race === 'orc' ? 'machado' : rng.pick(['espada', 'maca']), material: mat, rarity: rng.chance(0.1) ? 1 : 0, origin: `Forjado em ${from.name}` }));
+          if (rng.chance(0.7)) equipItem(u, makeItem({ base: rng.pick(['broquel', 'escudo']), material: mat, rarity: 0, origin: `Forjado em ${from.name}` }));
+          if (rng.chance(0.5)) equipItem(u, makeItem({ base: rng.pick(['gibao', 'cota']), material: rng.chance(0.5) ? 'couro' : 'ferro', rarity: 0, origin: `Forjado em ${from.name}` }));
+        }
+        refreshMaxHp(u); u.hp = u.maxHp;
         units.push(u);
       }
       if (!units.length) return;
@@ -332,7 +350,7 @@ export class WorldSim {
         const p = g.edgeSpawn(ang, 2); if (!p) break;
         const u = g.spawnPerson(from.race, p.x, p.y, { kingdom: -1, faction: 'trader', age: rng.int(20, 45) });
         u.wf = from.id;
-        if (i > 0) { u.gear = { weapon: 'sw01', wv: 2, shield: 'sh01', sv: 2 }; u.role = 'soldier'; }
+        if (i > 0) { equipItem(u, makeItem({ base: 'espada', material: 'ferro', rarity: 0 })); equipItem(u, makeItem({ base: 'escudo', material: 'ferro', rarity: 0 })); u.role = 'soldier'; u.hp = u.maxHp; }
         else if (t.kind === 'envoy') u.look.hat = 'pnty';
         units.push(u);
       }
@@ -351,9 +369,9 @@ export class WorldSim {
     const lf = this.local;
     if (!lf || !units.length) return;
     const ang = this.planet.bearing(lf.tile, target.tile);
-    const gr = this.newGroup({ kind: 'out', mission, fid: lf.id, target: target.id, targetTile: target.tile, units: units.map(u => u.id), initial: units.length, state: 'leave', angle: ang, goods, left: [] });
+    const gr = this.newGroup({ kind: 'out', mission, dungeon: target.dungeon, fid: lf.id, target: target.id, targetTile: target.tile, units: units.map(u => u.id), initial: units.length, state: 'leave', angle: ang, goods, left: [] });
     for (const u of units) { u.groupId = gr.id; u.job = null; u.home = -1; u.setJob({ type: 'leave', angle: ang }, mission === 'war' ? `Marchando contra ${target.name}` : mission === 'trade' ? `Partindo em caravana para ${target.name}` : 'Partindo para fundar uma colônia'); }
-    const txt = mission === 'war' ? `Um exército de ${units.length} soldados partiu para atacar ${target.name}` : mission === 'trade' ? `Uma caravana partiu para negociar com ${target.name}` : mission === 'rebels' ? `Os rebeldes deixaram a cidade` : `${units.length} colonos partiram para fundar uma nova colônia`;
+    const txt = mission === 'dungeon' ? `${units.length} aventureiros partiram para explorar ${target.name}` : mission === 'war' ? `Um exército de ${units.length} soldados partiu para atacar ${target.name}` : mission === 'trade' ? `Uma caravana partiu para negociar com ${target.name}` : mission === 'rebels' ? `Os rebeldes deixaram a cidade` : `${units.length} colonos partiram para fundar uma nova colônia`;
     g.log(txt, mission === 'war' ? 'war' : 'info', { x: units[0].x, y: units[0].y });
   }
   onUnitLeft(g, u) {
@@ -402,7 +420,7 @@ export class WorldSim {
           gr.done = true;
           if (!gr.left.length) continue;
           if (gr.mission === 'rebels') { this.foundRebels(g, gr); continue; }
-          this.travel({ kind: 'expedition', mission: gr.mission, from: gr.fid, to: gr.target >= 0 ? gr.target : undefined, toTile: gr.target < 0 ? gr.targetTile : undefined, units: gr.left, goods: gr.goods });
+          this.travel({ kind: 'expedition', mission: gr.mission, from: gr.fid, to: gr.target >= 0 ? gr.target : undefined, toTile: gr.target < 0 ? gr.targetTile : undefined, units: gr.left, goods: gr.goods, dungeon: gr.dungeon });
         }
       }
     }
@@ -432,11 +450,11 @@ export class WorldSim {
     const fmt = o => Object.entries(o).map(([r, v]) => `${v} ${({ food: 'comida', wood: 'madeira', stone: 'pedra', iron: 'ferro', gold: 'ouro' })[r]}`).join(', ');
     this.addRel(f, this.local, 4);
     if (Object.keys(sold).length) g.log(`Comércio com ${f.name}: vendemos ${fmt(sold)} e compramos ${fmt(bought) || 'nada'}`, 'good');
-    else g.log(`Os mercadores de ${f.name} não encontraram nada para comprar`, 'info');
   }
 
   resolveExpedition(g, t, from, to) {
     const P = this.planet;
+    if (t.mission === 'dungeon') { this.resolveDungeon(g, t); return; }
     const units = t.units;
     const ret = { kind: 'return', from: t.to, to: t.from, fromTile: t.b, toTile: t.a, units, goods: {}, mission: t.mission, fid: t.from };
     const dead = [];
@@ -459,7 +477,7 @@ export class WorldSim {
       for (const u of units) { u.skills.social = Math.min(20, u.skills.social + 0.5); }
       g.log(`Nossa caravana chegou a ${to.name} e fez bons negócios`, 'good', null, 0, { tile: to.tile });
     } else if (t.mission === 'war') {
-      const atk = units.reduce((a, u) => a + 1 + u.skills.combate / 8 + (u.gear?.weapon === 'sw01' ? 0.5 : 0), 0);
+      const atk = units.reduce((a, u) => { const st = stats(u); return a + 1 + u.skills.combate / 8 + (u.level || 1) * 0.12 + st.atk * 0.08 + st.def * 0.05; }, 0);
       const def = to.soldiers * (to.kind === 'bandits' ? 0.9 : 1.1) + (to.kind === 'kingdom' ? 3 : 0);
       const ratio = atk / (atk + def + 0.01);
       for (const u of units) {
@@ -499,11 +517,15 @@ export class WorldSim {
       const u = reviveUnit(d);
       u.x = p.x; u.y = p.y; u.groupId = null; u.kingdom = k ? k.id : -1;
       g.addUnit(u); back.push(u);
+      if (u.bag && u.bag.length) {
+        for (const it of u.bag) { const cur = u.equip?.[it.slot]; if (itemPower(it) > itemPower(cur)) { const old = equipItem(u, it); if (old && k) k.armory.push(old); } else if (k) k.armory.push(it); }
+        u.bag = [];
+      }
       u.note(g, t.mission === 'war' ? 'Voltou da guerra' : 'Voltou de viagem');
     }
     if (k && t.goods) for (const [r, v] of Object.entries(t.goods)) k.stock[r] = (k.stock[r] || 0) + v;
     const fmt = Object.entries(t.goods || {}).filter(([, v]) => v > 0).map(([r, v]) => `${v} ${({ food: 'comida', wood: 'madeira', stone: 'pedra', iron: 'ferro', gold: 'ouro' })[r]}`).join(', ');
-    if (back.length) g.log(`${t.mission === 'war' ? 'O exército' : 'A caravana'} voltou para casa${fmt ? ' trazendo ' + fmt : ''}${t.note ? ' (' + t.note + ')' : ''}`, 'good', { x: back[0].x, y: back[0].y }, back[0].id);
+    if (back.length) g.log(`${t.mission === 'war' ? 'O exército voltou' : t.mission === 'dungeon' ? 'Os aventureiros voltaram' : 'A caravana voltou'} para casa${fmt ? ' trazendo ' + fmt : ''}${t.note ? ' (' + t.note + ')' : ''}`, 'good', { x: back[0].x, y: back[0].y }, back[0].id);
   }
 
   foundRebels(g, gr) {
@@ -530,12 +552,83 @@ export class WorldSim {
     return f;
   }
 
+  // ---------------- masmorras ----------------
+  spawnDungeons(near, n) {
+    const P = this.planet;
+    const TYPES = [
+      { type: 'cripta', names: ['Cripta de Ossomorto', 'Catacumbas do Rei Esquecido', 'Mausoléu Sombrio'], mobs: ['esqueletos', 'carniçais', 'espectros'], boss: 'um Lich ancião' },
+      { type: 'caverna', names: ['Caverna das Aranhas', 'Toca do Troll', 'Gruta Uivante'], mobs: ['aranhas gigantes', 'morcegos vampiros', 'goblins'], boss: 'um Troll das cavernas' },
+      { type: 'ruina', names: ['Torre Arruinada do Mago', 'Fortaleza Caída', 'Templo Afundado'], mobs: ['cultistas', 'gárgulas', 'cavaleiros amaldiçoados'], boss: 'um Cavaleiro da Morte' },
+      { type: 'mina', names: ['Mina Abandonada dos Anões', 'Fendas de Mitril', 'Poço Profundo'], mobs: ['kobolds', 'golens de pedra', 'vermes da rocha'], boss: 'um Golem de mitril' },
+      { type: 'covil', names: ['Covil do Dragão Vermelho', 'Ninho das Serpes', 'Pico do Wyvern'], mobs: ['kobolds', 'serpes', 'dragonetes'], boss: 'um Dragão jovem' },
+    ];
+    for (let i = 0; i < n; i++) {
+      let tile = -1;
+      for (let t = 0; t < 2000 && tile < 0; t++) {
+        const c = rng.int(0, P.count - 1);
+        if (!P.isLand(c)) continue;
+        if (near >= 0) { const d = P.tileDist(near, c); if (d < 2 || d > (i < 4 ? 9 : 25)) continue; }
+        if ([...this.factions.values()].some(f => f.tile === c) || this.dungeons.some(d => d.tile === c)) continue;
+        tile = c;
+      }
+      if (tile < 0) continue;
+      const T = rng.pick(TYPES);
+      const level = Math.min(6, 1 + Math.floor(i / 2) + rng.int(0, 1));
+      this.dungeons.push({ id: this.dungeons.length + 1, tile, type: T.type, name: rng.pick(T.names.filter(nm => !this.dungeons.some(d => d.name === nm))) || T.names[0], mobs: T.mobs, boss: T.boss, level, rooms: 3 + level, cleared: false, visits: 0, gold: 20 + level * 25 });
+    }
+  }
+  resolveDungeon(g, t) {
+    const d = this.dungeons.find(x => x.id === t.dungeon);
+    const party = t.units.map(reviveUnit);
+    const ret = { kind: 'return', from: undefined, to: t.from, fromTile: t.b, toTile: t.a, units: [], goods: {}, mission: 'dungeon', fid: t.from };
+    if (!d) { ret.units = t.units; this.travel(ret); return; }
+    d.visits++;
+    const power = u => { const st = stats(u); return (u.level || 1) * 1.6 + st.atk * 0.9 + st.def * 0.7 + (u.skills.combate || 0) * 0.4 + u.hp / 15; };
+    const found = []; let gold = 0, rooms = 0; const fallen = [];
+    let alive = party.slice();
+    for (let r = 1; r <= d.rooms && alive.length; r++) {
+      const boss = r === d.rooms;
+      const mlevel = d.level * 3 + r;
+      const mpower = mlevel * 2.4 * rng.range(0.75, 1.25) * (boss ? 2.4 : 1) * (1 + alive.length * 0.15);
+      const pp = alive.reduce((a, u) => a + power(u), 0);
+      const ratio = pp / (pp + mpower);
+      for (const u of alive) {
+        if (rng.chance((1 - ratio) * 0.6)) u.hp -= rng.range(6, 22) * (1.4 - ratio) * (boss ? 1.5 : 1);
+        if (u.hp <= 0) { fallen.push(u); continue; }
+        addXp(u, Math.round(mlevel * 9 * (boss ? 3 : 1)), null);
+        u.kills = (u.kills || 0) + rng.int(0, 2);
+      }
+      alive = alive.filter(u => u.hp > 0);
+      if (!alive.length) break;
+      if (ratio < 0.33 && !boss) break; // recuam
+      rooms = r;
+      if (rng.chance(0.45 + (boss ? 1 : 0))) {
+        const finder = rng.pick(alive);
+        const it = randomLoot(d.level + (boss ? 2 : 0), `Encontrado em ${d.name} por ${finder.name} ${finder.surname}`, g.dateShort());
+        if (boss && it.rarity < 2) it.rarity = 2;
+        finder.bag.push(it); found.push(it);
+      }
+      gold += rng.int(2, 6) * d.level;
+      if (boss) { d.cleared = true; d.clearedDay = g.day; gold += d.gold; }
+    }
+    for (const u of alive) { u.hp = Math.max(1, u.hp); u.note(g, `Explorou ${d.name}`); }
+    for (const u of fallen) g.log(`${u.fullName} morreu nas profundezas de ${d.name}`, 'death');
+    ret.units = alive.map(serializeUnit);
+    ret.goods = { gold };
+    const loot = found.map(it => `${it.name} (${['comum', 'incomum', 'raro', 'épico', 'LENDÁRIO'][it.rarity]})`).join(', ');
+    const enemy = rng.pick(d.mobs);
+    if (d.cleared) g.log(`Nossos aventureiros enfrentaram ${enemy} e derrotaram ${d.boss} em ${d.name}! ${loot ? 'Encontraram: ' + loot + '.' : ''}`, 'good', null, 0, { tile: d.tile });
+    else g.log(`A expedição em ${d.name} lutou contra ${enemy} e ${rooms ? `atravessou ${rooms} de ${d.rooms} salões antes de recuar` : 'foi repelida logo na entrada'}. ${loot ? 'Trouxeram: ' + loot + '.' : ''}`, rooms ? 'info' : 'danger', null, 0, { tile: d.tile });
+    if (alive.length) this.travel(ret);
+  }
+
   serialize() {
-    return { seed: this.seed, freq: this.freq, factions: [...this.factions.values()], travelers: this.travelers, groups: this.groups, localFid: this.localFid, news: this.news.slice(0, 50), ids: getWsIds() };
+    return { dungeons: this.dungeons, seed: this.seed, freq: this.freq, factions: [...this.factions.values()], travelers: this.travelers, groups: this.groups, localFid: this.localFid, news: this.news.slice(0, 50), ids: getWsIds() };
   }
   static deserialize(d) {
     const ws = new WorldSim(d.seed, d.freq);
     for (const f of d.factions) ws.factions.set(f.id, f);
+    ws.dungeons = d.dungeons || [];
     ws.travelers = d.travelers || []; ws.groups = d.groups || []; ws.localFid = d.localFid; ws.news = d.news || [];
     setWsIds(d.ids);
     return ws;

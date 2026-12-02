@@ -299,7 +299,7 @@ export class Renderer {
     if (u.isPerson) {
       const fr = frameAt(u.anim in ANIMS ? u.anim : 'idle', u.animT);
       const s = z * PSCALE * (u.isChild ? 0.62 + u.age / 14 * 0.3 : 1);
-      drawPerson(ctx, u.look, u.anim in ANIMS ? u.anim : 'idle', fr, u.dir, sx, sy, s, u.gear);
+      drawPerson(ctx, u.look, u.anim in ANIMS ? u.anim : 'idle', fr, u.dir, sx, sy, s, u.tool || u.gear);
       if (u.role === 'king' && !u.dead) {
         const cw = 9 * z * 0.7, chh = 6 * z * 0.7;
         const yo = u.anim === 'sleep' ? -8 : -31;
@@ -334,9 +334,10 @@ export class Renderer {
     if ((u === this.selected || (u.role === 'king' && z > 2.4)) && !u.dead && z > 1.5) {
       ctx.font = `${Math.round(5 * z)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      const tw = ctx.measureText(u.fullName).width;
-      ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(sx - tw / 2 - 2, sy - 44 * z, tw + 4, 7 * z);
-      ctx.fillStyle = '#fff'; ctx.fillText(u.fullName, sx, sy - 38.5 * z);
+      const label = u.isPerson ? `Nv ${u.level || 1}  ${u.fullName}` : u.fullName;
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(sx - tw / 2 - 3, sy - 44 * z, tw + 6, 7 * z);
+      ctx.fillStyle = '#fff'; ctx.fillText(label, sx, sy - 38.5 * z);
     }
   }
 

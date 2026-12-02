@@ -2,6 +2,7 @@
 import { TILE, HT, FT, DAY_TICKS, DAYS_PER_SEASON, SEASONS, YEAR_DAYS, T, O, isTree, isWater, BUILDINGS, TILE_COST, RACES } from './config.js';
 import { World } from './world.js';
 import { Unit, makeLook } from './units.js';
+import { makeItem, equipItem, randomLoot, refreshMaxHp } from './items.js';
 import { Kingdom, Building, newKingdomColor, makePlace, makeKingdomName } from './kingdoms.js';
 import { FX, Sfx } from './fx.js';
 import { rng, reseed, clamp, resetPlaces } from './util.js';
@@ -146,6 +147,7 @@ export class Game {
       a.partner = b.id; b.partner = a.id; a.changeOpinion(b.id, 60); b.changeOpinion(a.id, 60);
     }
     k.members = list; k.pop = list.length;
+    k.starterArmory(this);
     k.crownNew(this);
     this.log(`Nasce um novo reino: ${k.name} (${RACES[race].name})`, 'kingdom', { x: x * TILE, y: y * TILE });
     this.sfx.play('horn');
@@ -317,7 +319,6 @@ export class Game {
       if (u.role === 'soldier' || u.role === 'king' || u.hp > u.maxHp * 0.6) {
         const t = rng.pick(raiders);
         u.job = null; u.setJob({ type: 'fight', target: t.id, persist: true }, `Defendendo o lar contra ${t.name}`);
-        if (!u.gear && k.stock.iron > 0 && rng.chance(0.5)) u.gear = { weapon: rng.pick(['ax01', 'mc01']), wv: 1 };
       }
     }
   }
@@ -584,7 +585,6 @@ export class Game {
     const k = this.kingdoms.get(u.kingdom);
     if (r < 0.15 && k && u.role !== 'king' && (u.has('ambicioso') || u.has('agressivo') || u.mood < 6)) {
       u.kingdom = -1; u.faction = 'bandit'; u.role = 'worker'; u.home = -1; u.job = null;
-      u.gear = { weapon: 'ax01', wv: 2 };
       this.log(`${u.fullName} abandonou ${k.name} e virou bandido(a)!`, 'drama', { x: u.x, y: u.y }, u.id);
       u.note(this, 'Desertou e virou bandido(a)');
       return;
@@ -659,6 +659,12 @@ export class Game {
           this.fx.smoke(u.x, u.y - 8);
         });
       }
+    }
+    // espólio de guerra: equipamentos de inimigos abatidos vão para o arsenal
+    if (u.isPerson && killer && killer.kingdom === this.colonyKid && (u.raider || u.faction === 'bandit') && u.equip) {
+      const k = this.kingdoms.get(this.colonyKid);
+      const from = u.wf && this.ws ? this.ws.factions.get(u.wf)?.name : 'bandidos';
+      for (const it of Object.values(u.equip)) if (it && rng.chance(0.45) && k && k.armory.length < 14) { it.origin = it.origin || `Espólio de guerra tomado de ${from || 'inimigos'}`; it.looter = killer.fullName; k.armory.push(it); }
     }
     if (u.wf && this.ws) { const f = this.ws.factions.get(u.wf); if (f && !f.local) f.pop = Math.max(0, f.pop - 1); if (f && killer && killer.kingdom === this.colonyKid && u.faction === 'trader') { this.ws.addRel(f, this.ws.local, -15); } }
     if (u.species === 'dragon') this.log('O dragão foi abatido!', 'war', { x: u.x, y: u.y });
@@ -748,8 +754,8 @@ export class Game {
       this.declareWar(nk, k);
     } else {
       const old = this.unitById(k.king);
-      if (old && !old.dead) { old.role = 'worker'; old.gear = null; old.addThought('deposto', 'Foi deposto(a)', -30, 5, this); }
-      k.king = leader.id; leader.role = 'king'; leader.gear = { weapon: 'sw01', wv: 3, shield: 'sh02', sv: 3 };
+      if (old && !old.dead) { old.role = 'worker'; old.addThought('deposto', 'Foi deposto(a)', -30, 5, this); }
+      k.king = leader.id; leader.role = 'king';
       for (const u of k.members) u.addThought('golpe', 'Houve um golpe no reino', u.has('ambicioso') ? 6 : -4, 2, this);
       this.log(`GOLPE DE ESTADO em ${k.name}! ${leader.fullName} tomou a coroa${old ? ' de ' + old.fullName : ''}`, 'royal', { x: leader.x, y: leader.y }, leader.id);
     }
@@ -853,8 +859,11 @@ export class Game {
     } else if (r < 0.88) {
       const p = edge(10); if (!p) return;
       const hero = this.spawnPerson(k.race, p.x, p.y, { kingdom: k.id, age: rng.int(22, 35) });
-      hero.skills.combate = 14 + rng.int(0, 5); hero.traits = ['corajoso', 'robusto']; hero.maxHp *= 1.4; hero.hp = hero.maxHp;
-      hero.role = 'soldier'; hero.gear = { weapon: 'sw01', wv: 5, shield: 'sh03', sv: 5 };
+      hero.skills.combate = 14 + rng.int(0, 5); hero.traits = ['corajoso', 'robusto']; hero.baseHp = Math.round(hero.baseHp * 1.4); hero.level = rng.int(8, 14);
+      hero.role = 'soldier';
+      equipItem(hero, makeItem({ base: 'espada', material: 'aco', rarity: rng.int(2, 3), origin: 'Arma de um herói errante', date: this.dateShort() }));
+      equipItem(hero, makeItem({ base: 'paves', material: 'aco', rarity: 1, origin: 'Arma de um herói errante', date: this.dateShort() }));
+      refreshMaxHp(hero); hero.hp = hero.maxHp;
       this.log(`O(a) herói(na) ${hero.fullName} chegou para servir ${k.name}`, 'good', p, hero.id);
     } else {
       const i = w.findNear(town.x, town.y, town.r + 8, j => w.obj[j] === O.ROCK);
