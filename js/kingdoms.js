@@ -135,7 +135,7 @@ export class Kingdom {
     this.buildingIds = new Set();
     this.members = [];
     this.pop = 0;
-    this.aggression = o.aggression ?? (this.race === 'orc' ? 0.8 : this.race === 'elf' ? 0.25 : 0.45) + rng.range(-0.15, 0.15);
+    this.aggression = o.aggression ?? ({ orc: 0.8, elf: 0.25, dwarf: 0.35, lizard: 0.5 }[this.race] ?? 0.45) + rng.range(-0.15, 0.15);
     this.lowMoodDays = 0;
     this.dead = false;
     this.gearLevel = o.gearLevel || 1;
@@ -330,7 +330,7 @@ export class Kingdom {
     if (!slot && this.armory.length < 3 && metal > 25 && skill >= 5) slot = rng.pick(['weapon', 'shield', 'armor', 'helmet']); // melhorias
     if (!slot) return null;
     let base;
-    if (slot === 'weapon') base = this.race === 'orc' ? rng.pick(['machado', 'machado', 'maca']) : this.race === 'elf' ? rng.pick(['espada', 'espada', 'maca']) : rng.pick(['espada', 'machado', 'maca']);
+    if (slot === 'weapon') base = this.race === 'dwarf' ? rng.pick(['machado', 'maca', 'machado']) : this.race === 'lizard' ? rng.pick(['espada', 'maca']) : this.race === 'orc' ? rng.pick(['machado', 'machado', 'maca']) : this.race === 'elf' ? rng.pick(['espada', 'espada', 'maca']) : rng.pick(['espada', 'machado', 'maca']);
     else if (slot === 'shield') base = skill >= 10 ? 'paves' : skill >= 4 ? 'escudo' : 'broquel';
     else if (slot === 'armor') base = skill >= 12 && metal >= 12 ? 'placas' : skill >= 5 && metal >= 7 ? 'cota' : 'gibao';
     else if (slot === 'helmet') base = 'elmo';
@@ -368,7 +368,7 @@ export class Kingdom {
   starterArmory(g) {
     const d = g.dateShort();
     const o = `Trazido da terra natal de ${this.name}`;
-    const w = this.race === 'orc' ? 'machado' : 'espada';
+    const w = this.race === 'orc' || this.race === 'dwarf' ? 'machado' : 'espada';
     this.armory.push(starterItem(w, 'bronze', o, d), starterItem('maca', 'bronze', o, d), starterItem('broquel', 'bronze', o, d), starterItem('gibao', 'couro', o, d));
   }
 

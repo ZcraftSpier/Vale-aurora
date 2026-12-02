@@ -4,6 +4,7 @@ import { rng, makeName, makeSurname, clamp } from './util.js';
 import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
 import { nemesisHit } from './legends.js';
+import { baseGenes, gStat, hasDon } from './genes.js';
 import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear, partInfo, partLabel, wearItem, recordKill, recordGuard, itemHist, unequip, MATERIALS } from './items.js';
 
 let NEXT_ID = 1;
@@ -67,11 +68,13 @@ export class Unit {
     this.skills = {};
     for (const s of SKILLS) this.skills[s] = o.skills?.[s] ?? Math.round(rng.next() * 6 + (rng.chance(0.25) ? rng.next() * 6 : 0));
     this.traits = o.traits || this._rollTraits();
-    const life = RACES[race]?.life || [60, 80];
-    this.lifespan = o.lifespan || (life[0] + rng.next() * (life[1] - life[0]));
     this.look = o.look || makeLook(race, this.sex);
+    this.genes = o.genes || baseGenes(race, this.look, this.id);
+    const life = RACES[race]?.life || [60, 80];
+    this.lifespan = o.lifespan || (o.genes ? (55 + rng.next() * 25) * o.genes.life : life[0] + rng.next() * (life[1] - life[0]));
+    if (!o.genes && !o.skills) { if (hasDon(this, 'forja')) this.skills.forja = Math.min(20, this.skills.forja + 4); if (hasDon(this, 'visao')) this.skills['mineração'] = Math.min(20, this.skills['mineração'] + 3); }
     this.gear = o.gear || null;
-    this.baseHp = Math.round(40 * (RACES[race]?.str || 1) * (this.traits.includes('robusto') ? 1.4 : this.traits.includes('fragil') ? 0.7 : 1));
+    this.baseHp = Math.round(40 * gStat(this, 'str') * (this.traits.includes('robusto') ? 1.4 : this.traits.includes('fragil') ? 0.7 : 1));
     this.maxHp = this.baseHp;
     this.level = o.level || (this.age >= 16 ? rng.int(1, 3) : 1); this.xp = 0; this.equip = {}; this.bag = []; this.coins = rng.int(0, 5);
     ensureRpg(this);
@@ -163,7 +166,8 @@ export class Unit {
   }
   tileIndex(w) { return clamp(((this.y - 1) / TILE) | 0, 0, w.h - 1) * w.w + clamp((this.x / TILE) | 0, 0, w.w - 1); }
   speed(g, run) {
-    let s = this.isPerson ? 2.7 * (RACES[this.race]?.speed || 1) : ANIMAL_STATS[this.species].speed;
+    let s = this.isPerson ? 2.7 * gStat(this, 'speed') : ANIMAL_STATS[this.species].speed;
+    if (this.isPerson && hasDon(this, 'frio')) { const si = g.seasonIdx; s *= si === 3 ? 0.72 : si === 1 ? 1.15 : 1; }
     if (this.isChild) s *= 0.8;
     if (run) s *= 1.65;
     if (this.hp < this.maxHp * 0.3) s *= 0.75;
@@ -241,7 +245,8 @@ export class Unit {
       if (this.food <= 0) { this.food = 0; this.damage(g, 0.015, null, 'fome'); }
       if (this.rest < 0) this.rest = 0;
     }
-    if (this.disease > 0 && this.chosen) this.disease = 0;
+    if (this.disease > 0 && (this.chosen || hasDon(this, 'imune'))) this.disease = 0;
+    if (this.poison > 0) { this.poison--; if (g.tick % 6 === 0) { this.damage(g, 0.35, null, 'veneno'); if (g.tick % 30 === 0) g.fx.add({ x: this.x + rng.range(-4, 4), y: this.y - 20, vx: 0, vy: -0.4, g: 0, life: 24, max: 24, c: '#8ae05a', s: 1.5, glow: true }); } }
     if (this.disease > 0) {
       this.disease--; this.damage(g, 0.012, null, 'doença');
       if (this.disease % 60 === 0) { // contágio
@@ -251,7 +256,7 @@ export class Unit {
     if (this.blessed > 0) this.blessed--;
     if (this.chosen && g.tick % 7 === 0) g.fx.add({ x: this.x + rng.range(-7, 7), y: this.y - rng.range(0, 30), vx: 0, vy: -rng.range(0.2, 0.6), g: 0, life: 36, max: 36, c: rng.pick(['#ffe14a', '#fff6c0']), s: 1.3, glow: true });
     if (this.race === 'zombie' && g.tick % 10 === 0) this.damage(g, 0.12, null, 'decomposição');
-    if (this.hp < this.maxHp && this.food > 20 && g.tick - this.lastAttackT > 200) this.hp = Math.min(this.maxHp, this.hp + (sleeping ? 0.05 : 0.012) * (this.chosen ? 6 : 1));
+    if (this.hp < this.maxHp && this.food > 20 && g.tick - this.lastAttackT > 200) this.hp = Math.min(this.maxHp, this.hp + (sleeping ? 0.05 : 0.012) * (this.chosen ? 6 : 1) * (hasDon(this, 'regen') ? 3 : 1));
     // fogo no tile
     const i = this.tileIndex(g.world);
     if (g.world.fire[i] && !this.fly) { this.damage(g, 0.6, null, 'fogo'); if (this.isPerson && this.job?.type !== 'flee') this.startFlee(g, this.x, this.y); }
@@ -421,11 +426,12 @@ export class Unit {
     let dmg;
     if (this.isPerson) {
       const st = stats(this);
-      dmg = (3.5 + st.atk * 0.9) * (RACES[this.race]?.str || 1) * (1 + this.skills.combate / 15) * (1 + (this.level || 1) * 0.03);
+      dmg = (3.5 + st.atk * 0.9) * gStat(this, 'str') * (1 + this.skills.combate / 15) * (1 + (this.level || 1) * 0.03);
       if (this.has('agressivo')) dmg *= 1.15;
       if (this.isChild) dmg *= 0.3;
       if (this.blessed > 0) dmg *= 1.3;
       if (this.chosen) dmg *= 2.4 + (this.ascension || 0) * 0.4;
+      if (hasDon(this, 'furia') && this.hp < this.maxHp * 0.5) dmg *= 1.25;
     } else dmg = ANIMAL_STATS[this.species].dmg * (this.dmgMul || 1);
     dmg *= 0.75 + rng.next() * 0.5;
     // crítico
@@ -434,13 +440,15 @@ export class Unit {
     // defesa
     if (o.isPerson && !o.lock) {
       const block = o.equip?.shield ? 0.18 + o.equip.shield.def * 0.012 : o.gear?.shield ? 0.2 : 0;
-      const evade = 0.04 + o.skills.combate * 0.008;
+      const evade = 0.04 + o.skills.combate * 0.008 + (hasDon(o, 'reflexos') ? 0.06 : 0);
       if (!crit && rng.chance(block)) { o.setAnim('parry', 300); o.faceTo(this.x, this.y); blocked = true; dmg *= 0.15; }
       else if (rng.chance(evade)) { o.setAnim('evade', 320); dmg = 0; evaded = true; }
     }
     if (o.isPerson) { const od = stats(o); dmg /= 1 + od.def * 0.05 + (o.level || 1) * 0.01; }
     if (o.chosen) dmg *= 0.4 / (1 + (o.ascension || 0) * 0.15);
     if (o.nemesis && !this.chosen) dmg *= 0.6;
+    if (hasDon(o, 'pedra')) dmg *= 0.85;
+    if (dmg > 0 && !evaded && !blocked && hasDon(this, 'veneno') && o.race !== 'zombie' && !o.boss) { o.poison = 240; o.poisonBy = this.id; }
     // efeitos
     const dx = o.x - this.x, dy = o.y - this.y, dd = Math.hypot(dx, dy) || 1;
     g.fx.slash(this.x, this.y - 16, Math.atan2(dy, dx), crit, this.pendingAnimName || 'slash');
@@ -594,6 +602,13 @@ export function makeLook(race, sex) {
     look.skin = 'orc';
     look.outfit = rng.chance(0.5) ? 'pfpn' : 'fstr'; look.outfitV = rng.pick([2, 4, 5]);
     look.hair = rng.chance(0.5) ? 'bob1' : null; look.hairV = rng.pick([0, 11, 13]);
+  } else if (race === 'dwarf') {
+    look.body = rng.int(0, 4);
+    look.outfit = rng.chance(0.6) ? 'pfpn' : 'fstr'; look.outfitV = rng.int(1, 5);
+    look.hair = rng.chance(0.6) ? 'bob1' : 'dap1'; look.hairV = rng.pick([0, 5, 10, 11, 1, 3]);
+  } else if (race === 'lizard') {
+    look.outfit = rng.chance(0.5) ? 'fstr' : 'pfpn'; look.outfitV = rng.int(1, 5);
+    look.hair = null;
   } else if (race === 'zombie') {
     look.skin = 'zombie';
     look.outfit = 'pfpn'; look.outfitV = rng.int(1, 5);
@@ -621,7 +636,7 @@ export const JOBS = {
     if (j.stage === 0) {
       j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1;
       const n = Math.max(1, (j.plan.parts || []).length);
-      j.need = 260 / (1 + (u.skills.forja || 0) / 10) / n * 1.3; j.work = 0; j.part = 0;
+      j.need = 260 / (1 + (u.skills.forja || 0) / 10) / n * 1.3 / (hasDon(u, 'forja') ? 1.3 : 1); j.work = 0; j.part = 0;
     }
     if (j.stage === 1) { const r = u.walkTo(g, j.spot, false, true); if (r === 'fail') return true; if (r !== 'arrived') return false; j.stage = 2; }
     u.faceTo((b.x + 0.6) * TILE, (b.y + b.h) * TILE);
@@ -715,7 +730,7 @@ export const JOBS = {
       j.stage = 2;
     }
     u.faceTo((b.x + b.w / 2) * TILE, (b.y + b.h / 2) * TILE);
-    if (u.lock <= 0) { u.setAnim(rng.pick(['slash', 'slash2', 'thrust']), 600); b.damage(g, 3 * (RACES[u.race]?.str || 1), u); if (rng.chance(0.04)) g.ignite(b.x + rng.int(0, b.w - 1), b.y + rng.int(0, b.h - 1), 120); }
+    if (u.lock <= 0) { u.setAnim(rng.pick(['slash', 'slash2', 'thrust']), 600); b.damage(g, 3 * gStat(u, 'str'), u); if (rng.chance(0.04)) g.ignite(b.x + rng.int(0, b.w - 1), b.y + rng.int(0, b.h - 1), 120); }
     return ++j.t > 600;
   },
 
@@ -940,7 +955,7 @@ export const JOBS = {
     u.tool = { weapon: j.kind === 'wood' ? 'ax01' : 'mc01', wv: 1 };
     if (u.lock <= 0) {
       u.setAnim('chop', animDuration('chop'));
-      j.hits = (j.hits || 0) + u.workMul() * (1 + u.skills[j.skill] / 15);
+      j.hits = (j.hits || 0) + u.workMul() * (1 + u.skills[j.skill] / 15) * (j.skill === 'mineração' && hasDon(u, 'visao') ? 1.3 : 1);
       if (j.kind === 'wood') g.fx.chips(tx, ty - 14, '#c49a64'); else g.fx.chips(tx, ty - 8, '#a9adb3');
       g.sound('chop', tx, ty);
     }
@@ -1150,7 +1165,7 @@ export const JOBS = {
       j.stage = 2;
     }
     u.faceTo((b.x + b.w / 2) * TILE, (b.y + b.h / 2) * TILE);
-    if (u.lock <= 0) { u.setAnim(rng.pick(['slash', 'slash2', 'thrust']), 600); b.damage(g, 3 * (RACES[u.race]?.str || 1), u); if (rng.chance(0.03)) g.ignite(b.x + rng.int(0, b.w - 1), b.y + rng.int(0, b.h - 1), 120); }
+    if (u.lock <= 0) { u.setAnim(rng.pick(['slash', 'slash2', 'thrust']), 600); b.damage(g, 3 * gStat(u, 'str'), u); if (rng.chance(0.03)) g.ignite(b.x + rng.int(0, b.w - 1), b.y + rng.int(0, b.h - 1), 120); }
     return ++j.t > 800;
   },
 

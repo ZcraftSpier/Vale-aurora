@@ -87,6 +87,18 @@ const NAMES = {
     places: ["Gor'Thak", 'Uzbad', 'Krag Morr', 'Durzag', 'Skarn', 'Muzgash', 'Ghorbal', 'Thar Kul'],
     kingdom: ['Horda de', 'Clã de', 'Tribo de'],
   },
+  dwarf: {
+    m: ['Thorin', 'Balin', 'Dwalin', 'Gimrak', 'Durgan', 'Brokk', 'Hrolf', 'Torvald', 'Grundi', 'Orsik', 'Barin', 'Rurik'],
+    f: ['Dagna', 'Helga', 'Brunhild', 'Ingrid', 'Thora', 'Gunnloda', 'Hilde', 'Sigrun', 'Embla', 'Rangrid'],
+    places: ['Khaz Dorun', 'Pedrafunda', 'Martelo Fundo', 'Barak Varr', 'Karak Zorn', 'Forjarrubra', 'Montanegra', 'Veio Dourado'],
+    kingdom: ['Fortaleza de', 'Clã-Montanha de', 'Salões de'],
+  },
+  lizard: {
+    m: ["Ss'karr", 'Zhaal', 'Kesh', "Tik'tar", 'Varsk', 'Ozzith', 'Krael', 'Sseth', 'Ruxx', "Ix'thal"],
+    f: ['Sslira', 'Zhessa', "Ka'ssi", 'Ithra', 'Vessk', 'Nazha', "Sha'rin", 'Ylsa', 'Ossira', 'Kheva'],
+    places: ['Lamaçal Verde', "Ss'thar", 'Brejo dos Ovos', 'Charco Antigo', 'Zhaal-Ur', 'Pântano Sibilante', "Ix'Kor", 'Raízes Fundas'],
+    kingdom: ['Ninhada de', 'Pântano de', 'Escamado de'],
+  },
 };
 const SURN = ['da Colina', 'do Vale', 'Ferreiro', 'Pedra-Funda', 'Lobo-Cinzento', 'do Rio', 'Corvo', 'Barba-Ruiva', 'Mão-de-Ferro', 'Folha-Clara', 'da Aurora', 'Carvalho'];
 

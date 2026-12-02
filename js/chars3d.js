@@ -4,18 +4,13 @@ import * as THREE from './vendor/three.module.min.js';
 import { makeCharacter } from './proto3d.js';
 import { BASES, MATERIALS } from './items.js';
 import { animDuration } from './anims.js';
+import { SKINS, genesOf } from './genes.js';
 
 const PHI = 40 * Math.PI / 180;           // inclinação da câmera
 const SIN = Math.sin(PHI), COS = Math.cos(PHI);
 const SCALE = 24;                          // pixels do mundo por unidade do modelo
 
 // ---------- aparência a partir dos dados da unidade ----------
-const SKINS = {
-  human: ['#f6d7bd', '#f1c9a5', '#ecbfa0', '#e0ac7e', '#d69a68', '#c68a5a', '#b07448', '#8d5a3a', '#d8b090', '#c08050', '#6e4630'],
-  elf: ['#f6e2cf', '#efd7c0', '#f2dccc', '#e8d0c8'],
-  orc: ['#6d9a3a', '#5e8a32', '#7aa848', '#68903c'],
-  zombie: ['#7f998e', '#6f8a7e', '#889e86'],
-};
 const HAIRS = ['#8a8e98', '#e8e8e0', '#d8c0a0', '#e8a838', '#e88a7a', '#c84a1a', '#f08ab0', '#8a5ab8', '#3ab8a8', '#3a78d8', '#7a7a7a', '#6b4426', '#e84898', '#3a3a5a'];
 const CLOTH = { fstr: ['#3f7d2e', '#6b5a32', '#2f5a6b', '#7a3a2a', '#3a3228'], pfpn: ['#8a6a3a', '#5a6a8a', '#7a4a2a', '#6a7a4a', '#8a3a3a'] };
 const SPRITE_BASE = { sw01: 'espada', ax01: 'machado', mc01: 'maca' };
@@ -24,14 +19,17 @@ const TIER_MAT = ['bronze', 'bronze', 'ferro', 'aco', 'elfico', 'mitril'];
 export function specFor(u, kingdomColor) {
   const look = u.look || {};
   const race = u.race === 'bandit' ? 'human' : (SKINS[u.race] ? u.race : 'human');
-  const skins = SKINS[race];
-  const skin = race === 'human' || race === 'elf' ? skins[(look.body || 0) % skins.length] : skins[u.id % skins.length];
+  const G = u.race === 'zombie' ? null : genesOf(u);
+  const skin = G ? G.skin : SKINS.zombie[u.id % SKINS.zombie.length];
   const hair = HAIRS[(look.hairV || 0) % HAIRS.length];
-  const hairStyle = look.hair === 'dap1' ? 'long' : look.hair === 'bob1' ? 'short' : 'none';
+  const hairStyle = G && !G.hair ? 'none' : look.hair === 'dap1' ? 'long' : look.hair === 'bob1' ? 'short' : 'none';
   const oc = CLOTH[look.outfit] || CLOTH.pfpn;
   const spec = {
     race, skin, hair, hairStyle, female: u.sex === 'f',
-    beard: u.sex === 'm' && race === 'human' && u.age >= 18 && u.id % 3 === 0,
+    beard: u.sex === 'm' && u.age >= 18 && (G && G.beard === 'long' ? true : G && G.beard === 'normal' && u.id % 3 === 0),
+    longBeard: !!(G && G.beard === 'long' && (u.sex === 'm' || u.id % 4 === 0) && u.age >= 18),
+    ears: G ? G.ears : 'round', tusks: !!(G && G.tusks), snout: !!(G && G.snout), tail: !!(G && G.tail), scales: !!(G && G.scales), crest: G && !G.hair ? G.crest : null,
+    eye: G ? G.eye : null, gw: G ? G.w : null, gh: G ? G.h : null,
     cloth: u.race === 'bandit' ? '#3a3228' : oc[((look.outfitV || 1) - 1) % oc.length],
     pants: look.outfit === 'fstr' ? '#4a3a2a' : '#5a4a3a',
   };
@@ -120,6 +118,7 @@ function pose(m, u, t) {
   d.body.position.y = by + lay * 0.12;
   d.body.rotation.set(-lay * Math.PI / 2 + lean, twist + spin, 0);
   d.head.rotation.set(headX, headY, 0);
+  if (d.tail) { const sw = Math.sin(t * 3 + d.phase) * (anim === 'walk' ? 0.45 : 0.2); d.tail.rotation.set(-0.15, sw, 0); let c = d.tail.children[0]; while (c && c.children) { const n = c.children.find(x => x.isGroup); if (!n) break; n.rotation.y = sw * 0.8; c = n; } }
   if (d.weapon && d.weapon.userData.glow) d.weapon.userData.glow.intensity = 0.6 + Math.sin(t * 4) * 0.3;
   d.lunge = lunge; d.side = side;
 }

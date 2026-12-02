@@ -57,7 +57,7 @@ export class WorldSim {
       else if (f.kind === 'undead') f.name = pickFree(UNDEAD_NAMES);
       else { f.place = makePlace(f.race); f.name = makeKingdomName(f.race, f.place); }
     }
-    if (f.kind === 'kingdom' && f.aggression === 0.4) f.aggression = (f.race === 'orc' ? 0.75 : f.race === 'elf' ? 0.25 : 0.45) + rng.range(-0.15, 0.15);
+    if (f.kind === 'kingdom' && f.aggression === 0.4) f.aggression = ({ orc: 0.75, elf: 0.25, dwarf: 0.35, lizard: 0.5 }[f.race] ?? 0.45) + rng.range(-0.15, 0.15);
     this.factions.set(f.id, f);
     return f;
   }
@@ -75,12 +75,14 @@ export class WorldSim {
   }
   // povoa o planeta ao redor do local escolhido pelo jogador
   populate(colonyTile, nKingdoms = 5) {
-    const races = ['human', 'elf', 'orc', 'human', 'elf', 'orc', 'human', 'orc'];
+    const races = ['human', 'elf', 'orc', 'dwarf', 'lizard', 'human', 'elf', 'orc'];
     for (let k = 0; k < nKingdoms; k++) {
       const near = k < Math.ceil(nKingdoms * 0.6);
       const tile = this.freeTile(colonyTile, near ? 3 : 8, near ? 11 : 40);
       if (tile < 0) continue;
-      this.createFaction({ kind: 'kingdom', race: races[k % races.length], tile, pop: rng.int(30, 90), wealth: rng.int(100, 400) });
+      const bio = this.planet.biome[tile];
+      const race = (bio === 'swamp' || bio === 'jungle') && rng.chance(0.6) ? 'lizard' : (bio === 'mountains' || bio === 'tundra' || bio === 'boreal') && rng.chance(0.5) ? 'dwarf' : races[k % races.length];
+      this.createFaction({ kind: 'kingdom', race, tile, pop: rng.int(30, 90), wealth: rng.int(100, 400) });
     }
     for (let k = 0; k < 2; k++) { const tile = this.freeTile(colonyTile, 3, 9, false); if (tile >= 0) this.createFaction({ kind: 'bandits', race: 'bandit', tile, pop: rng.int(8, 18), aggression: 1 }); }
     { const tile = this.freeTile(colonyTile, 6, 18, false); if (tile >= 0) this.createFaction({ kind: 'undead', race: 'zombie', tile, pop: rng.int(10, 25), aggression: 1 }); }
@@ -99,6 +101,8 @@ export class WorldSim {
     if (a.kind !== 'kingdom' || b.kind !== 'kingdom') return -100;
     let v = a.race === b.race ? 25 : -5;
     if ((a.race === 'orc') !== (b.race === 'orc')) v -= 25;
+    if ((a.race === 'dwarf' && b.race === 'orc') || (a.race === 'orc' && b.race === 'dwarf')) v -= 20;
+    if ((a.race === 'dwarf' && b.race === 'elf') || (a.race === 'elf' && b.race === 'dwarf')) v -= 8;
     return v + rng.int(-15, 15);
   }
   getRel(a, b) { return a.rel[b.id] ?? 0; }
@@ -216,7 +220,7 @@ export class WorldSim {
     }
     if (rng.chance(0.02) && all.filter(f => f.kind === 'kingdom').length < 9) {
       const tile = this.freeTile(-1, 0, 99, true);
-      if (tile >= 0) { const f = this.createFaction({ kind: 'kingdom', race: rng.pick(['human', 'elf', 'orc']), tile, pop: rng.int(15, 30), founded: g.day }); this.updateSoldiers(f); for (const o of all) if (o !== f) this.setRel(f, o, this.baseRel(f, o)); g.log(`Colonos fundaram um novo reino distante: ${f.name}`, 'kingdom', null, 0, { tile }); }
+      if (tile >= 0) { const f = this.createFaction({ kind: 'kingdom', race: rng.pick(['human', 'elf', 'orc', 'dwarf', 'lizard']), tile, pop: rng.int(15, 30), founded: g.day }); this.updateSoldiers(f); for (const o of all) if (o !== f) this.setRel(f, o, this.baseRel(f, o)); g.log(`Colonos fundaram um novo reino distante: ${f.name}`, 'kingdom', null, 0, { tile }); }
     }
     for (const d of this.dungeons) if (d.cleared && g.day - d.clearedDay > 24 && rng.chance(0.1)) { d.cleared = false; d.level = Math.min(6, d.level + 1); d.rooms = 3 + d.level; g.log(`Criaturas voltaram a habitar ${d.name}, mais perigosas que antes`, 'danger', null, 0, { tile: d.tile }); }
     legendsDaily(this, g);

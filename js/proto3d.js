@@ -51,11 +51,13 @@ const RACE = {
   elf: { name: 'Elfo', skins: ['#f6e2cf', '#efd7c0', '#e8d0c8'], w: 0.92, h: 1.08 },
   orc: { name: 'Orc', skins: ['#6d9a3a', '#5e8a32', '#7aa848'], w: 1.22, h: 1.02 },
   zombie: { name: 'Zumbi', skins: ['#7f998e', '#6f8a7e'], w: 1, h: 0.97 },
+  dwarf: { name: 'Anão', skins: ['#e8b890'], w: 1.2, h: 0.8 },
+  lizard: { name: 'Lagarto', skins: ['#5a9a5a'], w: 1, h: 1.02 },
 };
 
 // ---------------- pintura das partes ----------------
 function faceTex(s) {
-  return ptex('face' + JSON.stringify([s.race, s.skin, s.hair, s.hairStyle, s.female]), 8, 8, (px) => {
+  return ptex('face' + JSON.stringify([s.race, s.skin, s.hair, s.hairStyle, s.female, s.eye, s.tusks, s.scales, s.snout, s.beard, s.longBeard]), 8, 8, (px) => {
     const sk = s.skin, dk = shade(sk, 0.78);
     px(0, 0, sk, 8, 8);
     px(0, 7, dk, 8, 1);
@@ -63,11 +65,15 @@ function faceTex(s) {
       px(1, 3, '#2a1a1a', 2, 2); px(5, 3, '#2a1a1a', 2, 2); px(2, 4, '#e8e0a0'); px(5, 4, '#e8e0a0');
       px(2, 6, '#3a1a1a', 4, 1); px(3, 6, '#d8d0c0'); px(6, 1, '#5a2a2a', 1, 2);
     } else {
-      px(1, 3, s.race === 'orc' ? shade(sk, 0.5) : shade(s.hair, 0.8), 2, 1); px(5, 3, s.race === 'orc' ? shade(sk, 0.5) : shade(s.hair, 0.8), 2, 1);
-      px(1, 4, '#ffffff', 2, 1); px(5, 4, '#ffffff', 2, 1);
-      px(s.race === 'elf' ? 2 : 1, 4, s.race === 'elf' ? '#3a9a7a' : s.race === 'orc' ? '#c83a1a' : '#3a2a1a'); px(s.race === 'elf' ? 5 : 6, 4, s.race === 'elf' ? '#3a9a7a' : s.race === 'orc' ? '#c83a1a' : '#3a2a1a');
+      const brow = s.tusks || s.scales || s.hairStyle === 'none' ? shade(sk, 0.5) : shade(s.hair, 0.8);
+      px(1, 3, brow, 2, 1); px(5, 3, brow, 2, 1);
+      const eye = s.eye || (s.race === 'elf' ? '#3a9a7a' : s.race === 'orc' ? '#c83a1a' : '#3a2a1a');
+      if (s.scales) { px(1, 4, eye, 2, 1); px(5, 4, eye, 2, 1); px(2, 4, '#101010'); px(5, 4, '#101010'); }
+      else { px(1, 4, '#ffffff', 2, 1); px(5, 4, '#ffffff', 2, 1); px(s.race === 'elf' ? 2 : 1, 4, eye); px(s.race === 'elf' ? 5 : 6, 4, eye); }
       px(3, 5, dk, 2, 1);
-      if (s.race === 'orc') { px(2, 6, '#3a1a10', 4, 1); px(1, 5, '#f4ecd0', 1, 2); px(6, 5, '#f4ecd0', 1, 2); px(1, 2, shade(sk, 0.55), 6, 1); }
+      if (s.scales) { px(0, 1, shade(sk, 0.82)); px(2, 2, shade(sk, 0.82)); px(6, 1, shade(sk, 0.82)); px(7, 5, shade(sk, 0.82)); px(0, 6, shade(sk, 0.82)); px(4, 0, shade(sk, 1.15)); }
+      if (s.tusks) { px(2, 6, '#3a1a10', 4, 1); px(1, 5, '#f4ecd0', 1, 2); px(6, 5, '#f4ecd0', 1, 2); px(1, 2, shade(sk, 0.55), 6, 1); }
+      else if (s.snout) { px(2, 6, shade(sk, 0.55), 4, 1); }
       else { px(3, 6, s.female ? '#c0505a' : shade(sk, 0.6), 2, 1); if (s.female) { px(1, 5, '#e89a9a'); px(6, 5, '#e89a9a'); } }
       if (s.beard) { px(1, 6, s.hair, 6, 2); px(2, 5, s.hair); px(5, 5, s.hair); }
     }
@@ -76,8 +82,9 @@ function faceTex(s) {
   });
 }
 function headSideTex(s, back) {
-  return ptex('hs' + back + JSON.stringify([s.skin, s.hair, s.hairStyle]), 8, 8, (px) => {
+  return ptex('hs' + back + JSON.stringify([s.skin, s.hair, s.hairStyle, s.scales]), 8, 8, (px) => {
     px(0, 0, s.skin, 8, 8); px(0, 7, shade(s.skin, 0.78), 8, 1);
+    if (s.scales) for (let k = 0; k < 9; k++) px((k * 3 + (back ? 1 : 0)) % 8, (k * 5) % 7, shade(s.skin, k % 2 ? 0.82 : 1.12));
     if (s.hairStyle !== 'none') {
       if (back) px(0, 0, s.hair, 8, s.hairStyle === 'long' ? 8 : 6);
       else { px(0, 0, s.hair, 8, 3); px(back ? 0 : 5, 3, s.hair, 3, s.hairStyle === 'long' ? 5 : 2); }
@@ -255,7 +262,7 @@ export function makeCharacter(s) {
   const R = RACE[s.race];
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
-  const sx = R.w, sy = R.h;
+  const sx = s.gw || R.w, sy = s.gh || R.h;
   // pernas
   const legs = [];
   for (const side of [-1, 1]) {
@@ -294,9 +301,23 @@ export function makeCharacter(s) {
   const head = new THREE.Group(); head.position.y = 19 * U * sy; body.add(head);
   const hm = box(8 * U, 8 * U, 8 * U, [mat(headSideTex(s, false)), mat(headSideTex(s, false)), mat(headTopTex(s)), mat(ptex('chin' + s.skin, 2, 2, px => px(0, 0, s.skin, 2, 2))), mat(faceTex(s)), mat(headSideTex(s, true))]);
   hm.position.y = 4 * U; head.add(hm);
-  if (s.race === 'elf') { // orelhas pontudas
+  if ((s.ears === 'pointy' || s.ears === 'half') && !s.helmet) { // orelhas pontudas (ou meio-pontudas nos mestiços)
+    const L = s.ears === 'pointy' ? 3 : 1.9;
     const em = mat(ptex('ear' + s.skin, 2, 2, px => { px(0, 0, s.skin, 2, 2); px(0, 1, shade(s.skin, 0.8), 2, 1); }));
-    for (const side of [-1, 1]) { const e = box(3 * U, 1.5 * U, 1.2 * U, em); e.position.set(side * 5 * U, 4.5 * U, -0.5 * U); e.rotation.z = side * 0.5; head.add(e); }
+    for (const side of [-1, 1]) { const e = box(L * U, 1.5 * U, 1.2 * U, em); e.position.set(side * (4 + L / 3) * U, 4.5 * U, -0.5 * U); e.rotation.z = side * 0.5; head.add(e); }
+  }
+  if (s.snout) { // focinho de lagarto
+    const sm = mat(ptex('snout' + s.skin, 4, 3, px => { px(0, 0, s.skin, 4, 3); px(0, 2, shade(s.skin, 0.7), 4, 1); px(0, 0, shade(s.skin, 1.12), 4, 1); px(1, 1, '#1a1a1a'); px(2, 1, '#1a1a1a'); }));
+    const sn = box(5 * U, 3 * U, 3 * U, sm); sn.position.set(0, 2.4 * U, 5.2 * U); head.add(sn);
+  }
+  if (s.crest && !s.helmet) { // crista de escamas no lugar do cabelo
+    const cm = mat(ptex('crest' + s.crest, 2, 2, px => { px(0, 0, s.crest, 2, 2); px(0, 0, shade(s.crest, 1.3), 1, 1); }));
+    for (let k = 0; k < 4; k++) { const c = box(1 * U, (2.6 - k * 0.4) * U, 1.6 * U, cm); c.position.set(0, (8.6 - k * 0.9) * U, (1 - k * 1.9) * U); head.add(c); }
+  }
+  if (s.longBeard) { // barba longa e trançada dos anões
+    const bm = mat(ptex('beard' + s.hair, 4, 4, px => { noiseFill(px, 4, 4, [s.hair, shade(s.hair, 0.85), shade(s.hair, 1.15)], 11); px(1, 3, shade(s.hair, 0.6), 2, 1); }));
+    const bd = box(6.4 * U, 6 * U, 1.6 * U, bm); bd.position.set(0, -0.6 * U, 4.6 * U); head.add(bd);
+    const br = box(2 * U, 3 * U, 1.4 * U, bm); br.position.set(0, -4.6 * U, 4.6 * U); head.add(br);
   }
   if (s.hairStyle === 'long' && !s.helmet) { const hb = box(8 * U, 9 * U, 1.5 * U, mat(ptex('hb' + s.hair, 4, 4, px => noiseFill(px, 4, 4, [s.hair, shade(s.hair, 0.8)], 5)))); hb.position.set(0, -0.5 * U, -4.5 * U); head.add(hb); }
   if (s.helmet) {
@@ -316,11 +337,19 @@ export function makeCharacter(s) {
     const cm = mat(ptex('crown', 8, 3, px => { px(0, 1, '#e0a82a', 8, 2); px(0, 0, '#ffd23f'); px(3, 0, '#ffd23f', 2, 1); px(7, 0, '#ffd23f'); px(2, 2, '#d0302a'); px(5, 2, '#2e86de'); }));
     const c = box(8.6 * U, 2.5 * U, 8.6 * U, cm); c.position.y = 9 * U; head.add(c);
   }
+  // cauda
+  let tail = null;
+  if (s.tail) {
+    tail = new THREE.Group(); tail.position.set(0, 9.5 * U * sy, -2.6 * U * sx); body.add(tail);
+    const tm = mat(ptex('tail' + s.skin, 2, 4, px => { px(0, 0, s.skin, 2, 4); px(0, 1, shade(s.skin, 0.8)); px(1, 3, shade(s.skin, 1.12)); }));
+    let par = tail;
+    for (let k = 0; k < 3; k++) { const seg = new THREE.Group(); seg.position.z = k ? -3.4 * U : 0; par.add(seg); const m = box((3 - k * 0.7) * U, (3 - k * 0.7) * U, 3.8 * U, tm); m.position.z = -1.7 * U; seg.add(m); seg.rotation.x = 0.35; par = seg; }
+  }
   // armas
   let weapon = null, shield = null;
   if (s.weapon) { weapon = weaponMesh(s.weapon, s.tabard || '#c0392b'); weapon.position.set(0, -9 * U * sy, 1.5 * U); weapon.rotation.x = Math.PI / 2; arms[1].add(weapon); }
   if (s.shield) { shield = shieldMesh(s.shield, s.tabard || '#c0392b'); shield.position.set(-1.5 * U, -5 * U * sy, 2.5 * U); arms[0].add(shield); }
-  root.userData = { spec: s, legs, arms, head, body, weapon, shield, phase: Math.random() * 6 };
+  root.userData = { spec: s, legs, arms, head, body, weapon, shield, tail, phase: Math.random() * 6 };
   root.traverse(o => { o.userData.char = root; });
   return root;
 }

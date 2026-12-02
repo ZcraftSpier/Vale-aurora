@@ -1,3 +1,4 @@
+import { lineageName, bloodText, DONS } from './genes.js';
 // Interface: barras, gaveta de poderes, painéis de inspeção, reinos e crônica.
 import { POWERS, CATS } from './powers.js';
 import { TILE, TRAITS, SKILLS, SKILL_LABEL, RACES, TILE_NAMES, OBJ_NAMES, RES_ICON, RES_NAMES, BUILDINGS, DAY_TICKS } from './config.js';
@@ -9,7 +10,7 @@ import { stats, xpNext, SLOT_NAME, RARITY, MATERIALS, partInfo, partLabel } from
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ROLE = { worker: 'Trabalhador(a)', soldier: 'Soldado', king: 'Soberano(a)', child: 'Criança' };
-const RACE_SING = { human: 'Humano', elf: 'Elfo', orc: 'Orc', zombie: 'Zumbi', bandit: 'Bandido' };
+const RACE_SING = { human: 'Humano', elf: 'Elfo', orc: 'Orc', dwarf: 'Anão', lizard: 'Lagarto', zombie: 'Zumbi', bandit: 'Bandido' };
 const WEATHER_ICON = { clear: '', rain: 'rain', storm: 'storm', snow: 'snow' };
 
 export class UI {
@@ -220,7 +221,7 @@ export class UI {
         <div style="min-width:0;flex:1">
           <div class="big">${u.role === 'king' ? ico('crown') + ' ' : ''}${esc(u.fullName)}</div>
           ${u.chosen ? `<div class="chosen-tag"><i></i>${u.sex === 'f' ? 'A Escolhida' : 'O Escolhido'} dos deuses</div>` : ''}
-          <div class="muted">${RACE_SING[u.race] || u.race} • ${u.sex === 'm' ? 'Homem' : 'Mulher'} • ${Math.floor(u.age)} anos • ${prof}</div>
+          <div class="muted">${esc(lineageName(u))} • ${u.sex === 'm' ? 'Homem' : 'Mulher'} • ${Math.floor(u.age)} anos • ${prof}</div>
           <div style="margin-top:4px">${this.kchip(k)}</div>
           <div class="xpbar" title="Experiência"><b style="width:${xpPct}%"></b><span>Nível ${lvl} • ${Math.floor(u.xp || 0)}/${need} XP</span></div>
         </div>
@@ -245,6 +246,7 @@ export class UI {
         ${u.backstory ? `<div class="backstory">${ico('scroll')} ${esc(u.backstory)}</div>` : ''}
         ${u.chosen ? this.chosenJourneyHtml(u) : ''}
         ${u.chosen ? `<h4>Bênçãos do Escolhido</h4><div class="chips chosen-perks">${['Dano ×2,4', 'Dano recebido −60%', `+${90 + lvl * 6} de vida`, 'Cura 6× mais rápido', 'Não morre de velhice', 'Imune a doenças', 'Fome e fogo quase não ferem', 'Proteção divina contra a morte' + (this.g.tick - (u.wardT ?? -1e9) > DAY_TICKS * 2 ? ' (pronta)' : ' (recarregando)'), 'XP em dobro', '+30% de velocidade', 'Nunca foge', 'Inspira aliados próximos'].map(t => `<span class="chip">${t}</span>`).join('')}</div>` : ''}
+        ${u.genes && u.race !== 'zombie' ? `<h4>Linhagem</h4><div class="lineage"><div class="lg-blood">${this.bloodBar(u)}<small>${esc(bloodText(u))}</small></div>${u.genes.dons.length ? `<div class="chips">${u.genes.dons.map(d => `<span class="chip don ${d === u.genes.mutation ? 'mut' : ''}" title="${esc(DONS[d]?.desc || '')}">${esc(DONS[d]?.name || d)}${d === u.genes.mutation ? ' ✧' : ''}</span>`).join('')}</div>` : ''}</div>` : ''}
         ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
         ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}`;
     } else if (tab === 'equip') {
@@ -488,6 +490,10 @@ export class UI {
   // ---------- menu ----------
   openModal(html) { this.modalLocked = false; $('#modal-card').innerHTML = html; $('#modal').classList.remove('hidden'); }
   closeModal() { this.modalLocked = false; $('#modal').classList.add('hidden'); }
+  bloodBar(u) {
+    const COL = { human: '#e0b070', elf: '#9be3b0', orc: '#6c9b3a', dwarf: '#c08a5a', lizard: '#4aa0a0', zombie: '#7f998e' };
+    return `<div class="lg-bar">${Object.entries(u.genes.blood).sort((a, b) => b[1] - a[1]).map(([r, v]) => `<b style="width:${v * 100}%;background:${COL[r] || '#999'}"></b>`).join('')}</div>`;
+  }
   chosenJourneyHtml(u) {
     const p = u.prophecy, n = this.g.nemesis;
     const pct = p ? Math.round(p.prog / p.goal * 100) : 0;
@@ -519,7 +525,7 @@ export class UI {
       const age = live ? Math.floor(g.unitById(i).age) : e?.age;
       const anos = n => `${n} ano${n === 1 ? '' : 's'}`;
       const sub = live ? anos(age) : `† ${esc(e?.died || '?')}${age !== undefined ? ` • ${anos(age)}` : ''}`;
-      return `<div class="ft-card ${cls} ${live ? '' : 'dead'} ${p.chosen ? 'chosen' : ''}" data-ft="${i}">${live ? `<canvas width="44" height="44" data-ftc="${i}"></canvas>` : `<i class="ft-grave"></i>`}<b>${esc(p.name)}</b><small>${esc(p.surname || '')}</small><em>${esc(RACE_SING[p.race] || p.race)} • ${sub}</em></div>`;
+      return `<div class="ft-card ${cls} ${live ? '' : 'dead'} ${p.chosen ? 'chosen' : ''}" data-ft="${i}">${live ? `<canvas width="44" height="44" data-ftc="${i}"></canvas>` : `<i class="ft-grave"></i>`}<b>${esc(p.name)}</b><small>${esc(p.surname || '')}</small><em>${esc(p.genes ? lineageName(p) : (RACE_SING[p.race] || p.race))} • ${sub}</em></div>`;
     };
     const row = (label, list, cls) => list.length ? `<div class="ft-label">${label}</div><div class="ft-row">${list.map(i => card(i, cls)).join('')}</div>` : '';
     const self = `<div class="ft-label">${esc(me.name)} ${partner ? '& cônjuge' : ''}${sibs.length ? ' • irmãos' : ''}</div><div class="ft-row">${card(me.id, 'me')}${partner ? `<span class="ft-heart">${ico('heart')}</span>` + card(partner) : ''}${sibs.length ? '<span class="ft-sep"></span>' + sibs.map(i => card(i, 'sib')).join('') : ''}</div>`;
@@ -604,7 +610,7 @@ export class UI {
 
   // carta de história: texto, retratos 3D dos envolvidos e botões de escolha
   openStory({ title, kicker = '', html, units = [], buttons = [], locked = false }) {
-    const card = u => `<div class="st-unit"><canvas width="64" height="64" data-su="${u.id}"></canvas><b>${esc(u.name)}</b><small>${esc(RACE_SING[u.race] || u.race)} • ${Math.floor(u.age)} anos</small>${(u.traits || []).length ? `<em>${u.traits.slice(0, 2).map(t => esc(TRAITS[t]?.name || t)).join(', ')}</em>` : ''}</div>`;
+    const card = u => `<div class="st-unit"><canvas width="64" height="64" data-su="${u.id}"></canvas><b>${esc(u.name)}</b><small>${esc(u.genes ? lineageName(u) : (RACE_SING[u.race] || u.race))} • ${Math.floor(u.age)} anos</small>${(u.traits || []).length ? `<em>${u.traits.slice(0, 2).map(t => esc(TRAITS[t]?.name || t)).join(', ')}</em>` : ''}</div>`;
     this.openModal(`<div class="story">${kicker ? `<div class="st-kicker">${esc(kicker)}</div>` : ''}<h2>${esc(title)}</h2>
       ${units.length ? `<div class="st-units">${units.map(card).join('')}</div>` : ''}
       <p class="st-text">${html}</p>

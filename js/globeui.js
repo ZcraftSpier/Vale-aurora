@@ -7,7 +7,7 @@ import { RACES } from './config.js';
 import { KIND_NAME } from './worldsim.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const RACE_NAME = { human: 'Humanos', elf: 'Elfos', orc: 'Orcs', bandit: 'Bandidos', zombie: 'Mortos-vivos' };
+const RACE_NAME = { human: 'Humanos', elf: 'Elfos', orc: 'Orcs', dwarf: 'Anões', lizard: 'Povo-Lagarto', bandit: 'Bandidos', zombie: 'Mortos-vivos' };
 const TRAV_ICON = { raid: 'swords', caravan: 'chest', envoy: 'scroll', expedition: 'swords', return: 'chest' };
 
 export class GlobeUI {
@@ -211,7 +211,7 @@ export class GlobeUI {
     if (this.choose) {
       title = 'Fundar civilização';
       if (P.habitable(i) && !f) {
-        html += `<h4>Raça</h4><div class="filters">${['human', 'elf', 'orc'].map(r => `<button data-race="${r}" class="${this.choose.race === r ? 'on' : ''}">${ico('person:' + r)} ${RACE_NAME[r]}</button>`).join('')}</div>`;
+        html += `<h4>Raça</h4><div class="filters">${['human', 'elf', 'orc', 'dwarf', 'lizard'].map(r => `<button data-race="${r}" class="${this.choose.race === r ? 'on' : ''}">${ico('person:' + r)} ${RACE_NAME[r]}</button>`).join('')}</div>`;
         html += `<h4>Cenário</h4><div class="scen">${SCENARIOS.map(s => `<button data-scen="${s.id}" class="${(this.choose.scen || 'vila') === s.id ? 'on' : ''}"><i>${s.diff}</i><b>${s.name} • ${s.pop} colono${s.pop > 1 ? 's' : ''}</b><small>${s.blurb}</small></button>`).join('')}</div>`;
         btns.push(`<button class="btn primary" data-act="found">${ico('castle')} Fundar aqui</button>`);
       } else html += `<div class="muted" style="margin-top:8px">${f ? 'Já existe um povo aqui.' : 'Lugar inóspito demais para uma civilização.'}</div>`;
@@ -308,7 +308,7 @@ export class GlobeUI {
       if (a === 'raid') ws.godRaidNow(f);
       if (a === 'caravan') { ws.godCaravan(f); app.ui.toast('Uma caravana está a caminho'); }
       if (a === 'smite') { f.pop = Math.floor(f.pop * 0.4); f.soldiers = Math.floor(f.soldiers * 0.4); f.wealth = Math.floor(f.wealth * 0.5); g.log(`Um cataclismo atingiu ${f.name}!`, 'disaster', null, 0, { tile: f.tile }); if (f.pop < 3) ws.destroy(f, null); }
-      if (a === 'godfound') { ws.godFound(g, i, ['human', 'elf', 'orc'][Math.floor(Math.random() * 3)]); }
+      if (a === 'godfound') { ws.godFound(g, i, ['human', 'elf', 'orc', 'dwarf', 'lizard'][Math.floor(Math.random() * 5)]); }
       g && g.sfx.play('magic');
       app.ui.render(true);
     }));

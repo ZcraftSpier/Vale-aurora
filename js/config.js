@@ -63,6 +63,8 @@ export const RACES = {
   human: { name: 'Humanos', plural: 'Humanos', life: [55, 80], speed: 1, str: 1, fert: 1, color: '#e0b070' },
   elf:   { name: 'Elfos',   plural: 'Elfos',   life: [120, 200], speed: 1.08, str: 0.9, fert: 0.6, color: '#9be3b0' },
   orc:   { name: 'Orcs',    plural: 'Orcs',    life: [40, 60], speed: 0.97, str: 1.3, fert: 1.3, color: '#6c9b3a' },
+  dwarf: { name: 'Anões',   plural: 'Anões',   life: [150, 250], speed: 0.86, str: 1.15, fert: 0.55, color: '#c08a5a' },
+  lizard: { name: 'Povo-Lagarto', plural: 'Povo-Lagarto', life: [45, 70], speed: 1.05, str: 1.05, fert: 1.2, color: '#5aa06a' },
   skeleton: { name: 'Esqueletos', life: [9999, 9999], speed: 0.85, str: 0.9, fert: 0 },
   bandit: { name: 'Bandidos', life: [55, 75], speed: 1, str: 1, fert: 0 },
 };

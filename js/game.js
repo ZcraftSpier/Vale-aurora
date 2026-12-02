@@ -6,6 +6,8 @@ import { makeItem, equipItem, randomLoot, refreshMaxHp } from './items.js';
 import { Kingdom, Building, newKingdomColor, makePlace, makeKingdomName } from './kingdoms.js';
 import { FX, Sfx } from './fx.js';
 import { rng, reseed, clamp, resetPlaces } from './util.js';
+import { inheritGenes, gStat, hasDon, lineageName, DONS } from './genes.js';
+import { makeName } from './util.js';
 import { bossSlain, nemesisSlain, chosenDied, deed, newProphecy, makeNemesis } from './legends.js';
 
 const PREY = new Set(['deer', 'boar', 'sheep', 'chicken']);
@@ -93,7 +95,7 @@ export class Game {
     this.world.generate();
     resetPlaces();
     this.log('Um novo mundo desperta. Que a história comece!', 'kingdom');
-    const races = ['human', 'elf', 'orc', 'human', 'human', 'elf', 'orc', 'human'];
+    const races = ['human', 'elf', 'orc', 'dwarf', 'lizard', 'human', 'elf', 'orc'];
     for (let k = 0; k < kingdoms; k++) {
       const spot = this.findSettleSpot(24);
       if (!spot) break;
@@ -607,10 +609,10 @@ export class Game {
         if (Math.floor(u.age) === 14 && u.age - 1 / YEAR_DAYS < 14) { u.role = 'worker'; u.note(g, 'Tornou-se adulto(a)'); }
         // gravidez
         if (u.pregnant && g.tick >= u.pregnant) this.birth(u);
-        else if (!u.pregnant && u.sex === 'f' && u.partner && u.age >= 16 && u.age < (u.race === 'elf' ? 150 : 45)) {
+        else if (!u.pregnant && u.sex === 'f' && u.partner && u.age >= 16 && u.age < (gStat(u, 'life') > 1.5 ? 45 * gStat(u, 'life') * 0.8 : 45)) {
           const p = this.unitById(u.partner);
           const k = this.kingdoms.get(u.kingdom);
-          if (p && !p.dead && k && k.stock.food > k.pop * 2 && rng.chance(0.38 * (RACES[u.race]?.fert || 1))) {
+          if (p && !p.dead && k && k.stock.food > k.pop * 2 && rng.chance(0.38 * gStat(u, 'fert') * (p ? (gStat(p, 'fert') + 1) / 2 : 1))) {
             u.pregnant = g.tick + DAY_TICKS * 2; u.pregFather = p.id;
           }
         }
@@ -632,7 +634,10 @@ export class Game {
     mother.pregnant = 0;
     const father = this.unitById(mother.pregFather);
     const k = this.kingdoms.get(mother.kingdom);
-    const child = this.spawnPerson(mother.race, mother.x + 8, mother.y, { age: 0, kingdom: mother.kingdom, role: 'child', parents: [mother.id, mother.pregFather], surname: father ? father.surname : mother.surname });
+    const genes = inheritGenes(mother, father);
+    const nameRace = father && rng.chance(0.5) ? father.race : mother.race;
+    const child = this.spawnPerson(mother.race, mother.x + 8, mother.y, { age: 0, kingdom: mother.kingdom, role: 'child', parents: [mother.id, mother.pregFather], surname: father ? father.surname : mother.surname, genes });
+    if (nameRace !== mother.race && RACES[nameRace]) child.name = makeName(nameRace, child.sex);
     // herda aparência
     const look = makeLook(mother.race, child.sex);
     if (father && rng.chance(0.5)) look.body = father.look.body; else look.body = mother.look.body;
@@ -646,7 +651,10 @@ export class Game {
     if (father) father.addThought('bebe', `Teve um bebê: ${child.name}`, 15, 3, this);
     mother.note(this, `Deu à luz ${child.name}`);
     this.stats.births++;
-    this.log(`Nasceu ${child.name} ${child.surname}, filho(a) de ${mother.name}${father ? ' e ' + father.name : ''}${k ? ' (' + k.name + ')' : ''}`, 'birth', { x: mother.x, y: mother.y }, child.id);
+    const egg = hasDon(mother, 'frio') && genes.scales;
+    const mixed = Object.keys(genes.blood).length > 1;
+    this.log(`${egg ? 'Um ovo chocou: nasceu' : 'Nasceu'} ${child.name} ${child.surname}${mixed ? ` (${lineageName(child).toLowerCase()})` : ''}, filho(a) de ${mother.name}${father ? ' e ' + father.name : ''}${k ? ' (' + k.name + ')' : ''}`, 'birth', { x: mother.x, y: mother.y }, child.id);
+    if (genes.mutation && mother.kingdom === this.colonyKid) this.log(`${child.name} nasceu com um dom raro: ${DONS[genes.mutation].name}!`, 'good', { x: mother.x, y: mother.y }, child.id);
   }
   mentalBreak(u) {
     const r = rng.next();
@@ -709,7 +717,7 @@ export class Game {
     if (u.isPerson) {
       this.sound('hit', u.x, u.y);
       const k = this.kingdoms.get(u.kingdom);
-      const causes = { flecha: 'abatido(a) por flechas', combate: killer ? `morto(a) por ${killer.fullName}` : 'morto(a) em combate', fome: 'morreu de fome', 'doença': 'morreu de doença', fogo: 'morreu queimado(a)', raio: 'atingido(a) por um raio', velhice: 'morreu de velhice', meteoro: 'esmagado(a) por um meteoro', lava: 'derretido(a) na lava', divino: 'fulminado(a) pelos deuses', afogado: 'afogou-se' };
+      const causes = { flecha: 'abatido(a) por flechas', combate: killer ? `morto(a) por ${killer.fullName}` : 'morto(a) em combate', fome: 'morreu de fome', 'doença': 'morreu de doença', fogo: 'morreu queimado(a)', raio: 'atingido(a) por um raio', velhice: 'morreu de velhice', meteoro: 'esmagado(a) por um meteoro', lava: 'derretido(a) na lava', divino: 'fulminado(a) pelos deuses', afogado: 'afogou-se', veneno: 'morreu envenenado(a)' };
       const important = u.role === 'king' || cause === 'velhice' || cause === 'fome' || !killer || (killer && killer.isPerson && killer.kingdom >= 0 && killer.kingdom === u.kingdom);
       if (u.race !== 'zombie' && (important || rng.chance(0.4))) this.log(`${u.fullName}${k ? ` (${k.name})` : ''} ${causes[cause] || 'morreu'}, aos ${Math.floor(u.age)} anos`, u.role === 'king' ? 'royal' : 'death', { x: u.x, y: u.y }, u.id);
       // luto
@@ -876,7 +884,7 @@ export class Game {
     // mundo esvaziando: chegam colonos de terras distantes
     if (!this.ws && ks.length < 2 && rng.chance(0.5)) {
       const spot = this.findSettleSpot(20);
-      if (spot) { const race = rng.pick(['human', 'elf', 'orc']); const k = this.foundKingdom(race, spot.x, spot.y, 6); this.log(`Colonos de terras distantes fundaram o ${k.name}`, 'kingdom', { x: spot.x * TILE, y: spot.y * TILE }); return; }
+      if (spot) { const race = rng.pick(['human', 'elf', 'orc', 'dwarf', 'lizard']); const k = this.foundKingdom(race, spot.x, spot.y, 6); this.log(`Colonos de terras distantes fundaram o ${k.name}`, 'kingdom', { x: spot.x * TILE, y: spot.y * TILE }); return; }
     }
     if (!ks.length || !rng.chance(this.ws ? 0.28 : 0.4)) return;
     const k = rng.pick(ks);

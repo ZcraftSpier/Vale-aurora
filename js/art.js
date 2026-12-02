@@ -346,13 +346,15 @@ export class BuildingArt {
     const c = canvas(W, total), ctx = c.getContext('2d');
     const px = (x, y, col, w = 1, h = 1) => { ctx.fillStyle = col; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
     const r = new RNG(type.length * 31 + race.length * 7);
-    const isOrc = race === 'orc' || race === 'zombie', isElf = race === 'elf';
-    const stone = ['hall', 'barracks', 'temple', 'tower', 'smithy'].includes(type);
-    const wall = stone ? (isOrc ? ['#3e3024', '#4a3a2c', '#5e4a38', '#6f5a44'] : ['#5c6067', '#7d7f86', '#94969c', '#b0b2b8'])
+    const isOrc = race === 'orc' || race === 'zombie', isElf = race === 'elf', isDwarf = race === 'dwarf', isLiz = race === 'lizard';
+    // anões constroem tudo em pedra escura; o povo-lagarto usa barro e junco
+    const stone = isDwarf || ['hall', 'barracks', 'temple', 'tower', 'smithy'].includes(type);
+    const wall = isDwarf ? ['#3e3a38', '#56504c', '#6e6660', '#8a817a'] : isLiz ? ['#5a4a2e', '#76603a', '#8e7646', '#a68c58']
+      : stone ? (isOrc ? ['#3e3024', '#4a3a2c', '#5e4a38', '#6f5a44'] : ['#5c6067', '#7d7f86', '#94969c', '#b0b2b8'])
       : isOrc ? ['#3a2618', '#4a3020', '#5e3e28', '#704c32'] : isElf ? ['#9a7e52', '#b99a68', '#cbb07c', '#dcc596'] : ['#b8a888', '#d8c8a8', '#e6d8bc', '#f1e7d2'];
-    const beam = isOrc ? '#24160c' : isElf ? '#5a4a26' : '#4a2e18';
-    const beamL = isOrc ? '#3a2416' : isElf ? '#7a6a3a' : '#6b4426';
-    const roofBase = isOrc ? '#7a5a34' : isElf ? shade(color, 0.85) : color;
+    const beam = isOrc ? '#24160c' : isElf ? '#5a4a26' : isDwarf ? '#2a2420' : isLiz ? '#3a4a20' : '#4a2e18';
+    const beamL = isOrc ? '#3a2416' : isElf ? '#7a6a3a' : isDwarf ? '#a07a30' : isLiz ? '#5a6a30' : '#6b4426';
+    const roofBase = isOrc ? '#7a5a34' : isElf ? shade(color, 0.85) : isDwarf ? '#4a4e58' : isLiz ? '#8a9a4a' : color;
     const roof = [shade(roofBase, 0.45), shade(roofBase, 0.65), shade(roofBase, 0.82), roofBase, shade(roofBase, 1.25)];
 
     if (stage < 3) { // canteiro de obras

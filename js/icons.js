@@ -244,10 +244,12 @@ const LOOKS = {
   orc: { skin: 'orc', outfit: 'fstr', outfitV: 5, hair: 'bob1', hairV: 13 },
   bandit: { body: 6, outfit: 'fstr', outfitV: 5, hat: 'pfht', hatV: 1 },
   zombie: { skin: 'zombie', outfit: 'pfpn', outfitV: 3, hair: 'dap1', hairV: 10 },
+  dwarf: { body: 1, outfit: 'pfpn', outfitV: 3, hair: 'bob1', hairV: 5 },
+  lizard: { outfit: 'fstr', outfitV: 2 },
 };
 function personIcon(race) {
   const c = canvas(32, 32);
-  const fake = { id: 3, race, look: LOOKS[race], sex: race === 'elf' ? 'f' : 'm', age: 25, equip: race === 'orc' ? { weapon: { base: 'machado', material: 'ferro', rarity: 0 } } : {} };
+  const fake = { id: 3, race, look: LOOKS[race], sex: race === 'elf' ? 'f' : 'm', age: 25, equip: race === 'orc' || race === 'dwarf' ? { weapon: { base: 'machado', material: 'ferro', rarity: 0 } } : {} };
   chars3d.portrait(c, specFor(fake), { full: true, px: 32, yaw: 0.4 });
   return c;
 }

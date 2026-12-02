@@ -366,3 +366,11 @@ body.cinema #chosen-btn { opacity: 0.5; }
 .mon-hp .bar { height: 7px; background: rgba(0,0,0,0.45); border-radius: 4px; overflow: hidden; } .mon-hp .bar b { display: block; height: 100%; background: #e0302a; }
 .mon-hp em { font-style: normal; font-size: 11px; color: #d8a8a0; }
 .mon-st { display: flex; gap: 14px; margin-top: 4px; font-size: 12px; color: #d8c0b8; } .mon-st b { color: #fff; }
+
+/* ---- linhagem ---- */
+.lineage { display: grid; gap: 6px; }
+.lg-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: rgba(0,0,0,0.3); }
+.lg-bar b { display: block; height: 100%; }
+.lg-blood small { display: block; margin-top: 3px; font-size: 12px; color: #c8b890; }
+.chip.don { border-color: rgba(140,200,255,0.45); color: #cfe6ff; background: rgba(90,150,220,0.12); }
+.chip.don.mut { border-color: #c08aff; color: #ecd8ff; background: rgba(160,90,255,0.18); }

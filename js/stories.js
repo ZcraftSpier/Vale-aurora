@@ -4,10 +4,10 @@ import { rng } from './util.js';
 import { makeItem, equipItem, refreshMaxHp, stats as unitStats, addXp } from './items.js';
 import { setTimeoutTick } from './game.js';
 
-const SING = { human: ['humano', 'humana'], elf: ['elfo', 'elfa'], orc: ['orc', 'orc'] };
+const SING = { human: ['humano', 'humana'], elf: ['elfo', 'elfa'], orc: ['orc', 'orc'], dwarf: ['anão', 'anã'], lizard: ['lagarto', 'lagarta'] };
 export const raceWord = u => (SING[u.race] || [u.race, u.race])[u.sex === 'f' ? 1 : 0];
 const ao = (u, m, f) => (u.sex === 'f' ? f : m);
-const PLAYABLE = ['human', 'elf', 'orc'];
+const PLAYABLE = ['human', 'elf', 'orc', 'dwarf', 'lizard'];
 const otherRace = r => rng.pick(PLAYABLE.filter(x => x !== r));
 const gear = (g, u, base, material, origin) => equipItem(u, makeItem({ base, material, rarity: rng.chance(0.25) ? 1 : 0, origin, date: g.dateShort() }));
 const tell = (g, u, text) => { u.backstory = text; u.note(g, text); };
@@ -161,7 +161,7 @@ const JOIN = [
   {
     id: 'erudito', w: 1,
     make(g, k) {
-      const race = rng.pick(PLAYABLE), u = person(g, race, rng.int(40, race === 'elf' ? 160 : 60));
+      const race = rng.pick(PLAYABLE), u = person(g, race, rng.int(40, race === 'elf' || race === 'dwarf' ? 160 : 60));
       u.traits = ['devoto']; u.skills.social = rng.int(6, 10); u.arcane = true;
       return { us: [u], title: 'Um(a) estudioso(a) das artes arcanas', text: `${u.fullName}, ${ao(u, 'um velho', 'uma velha')} ${raceWord(u)} com um cajado cheio de runas, pede para estudar os cristais destas terras. <i>"Há magia antiga dormindo neste vale. Posso ensinar seu povo a despertá-la... um dia."</i>`, onAccept: () => tell(g, u, 'Estudioso(a) arcano(a) em busca de cristais'), accept: 'Aceitar', refuse: 'Recusar' };
     },
