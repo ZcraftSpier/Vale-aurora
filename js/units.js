@@ -276,7 +276,11 @@ export class Unit {
     if (done) { this.job = null; this.inside = false; this.stop(); if (this.anim !== 'sleep' && !this.lock) this.setAnim('idle'); }
   }
 
-  setJob(job, status) { this.job = job; job.t = 0; job.stage = job.stage || 0; this.status = status || this.status; this.stop(); this.inside = false; }
+  setJob(job, status) {
+    this.job = job; job.t = 0; job.stage = job.stage || 0; this.status = status || this.status; this.stop(); this.inside = false;
+    const g = this._gref;
+    if (job.type === 'fight' && this.isPerson && g && g.colonyKid && this.kingdom === g.colonyKid) g.emit('combat', this);
+  }
 
   scanThreats(g) {
     if (this.job && (this.job.type === 'flee' || this.job.type === 'fight')) return;

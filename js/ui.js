@@ -447,6 +447,7 @@ export class UI {
         <button id="m-load">${ico('folder')} Carregar último save</button>
         <button id="m-new">${ico('globe')} Novo mundo</button>
         <label class="toggle"><span>${ico('speaker')} Som</span> <input type="checkbox" id="m-sound" ${a.game.sfx.enabled ? 'checked' : ''}></label>
+        <label class="toggle"><span>${ico('swords')} Câmera segue combates</span> <input type="checkbox" id="m-ccam" ${a.combatCam ? 'checked' : ''}></label>
         <label class="toggle"><span>${ico('flag')} Mostrar territórios</span> <input type="checkbox" id="m-terr" ${a.renderer.showTerritory ? 'checked' : ''}></label>
         <button id="m-mini">${ico('map')} Minimapa</button>
         <button id="m-full">${ico('full')} Tela cheia</button>
@@ -458,6 +459,7 @@ export class UI {
     $('#m-new').onclick = () => { this.closeModal(); a.showStart(true); };
     $('#m-sound').onchange = e => { a.game.sfx.enabled = e.target.checked; try { localStorage.setItem('va-sound', e.target.checked ? '1' : '0'); } catch (_) {} };
     $('#m-terr').onchange = e => { a.renderer.showTerritory = e.target.checked; a.game.world.markAllDirty(); };
+    $('#m-ccam').onchange = e => { try { localStorage.setItem('va-combatcam', e.target.checked ? '1' : '0'); } catch (_) {} if (!e.target.checked) { a.combatFollow = null; } };
     $('#m-mini').onclick = () => { $('#minimap').classList.toggle('hidden'); this.app.minimapDirty = true; this.closeModal(); };
     $('#m-full').onclick = () => { const el = document.documentElement; if (!document.fullscreenElement) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); else document.exitFullscreen?.(); this.closeModal(); };
     $('#m-help').onclick = () => this.openHelp();

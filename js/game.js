@@ -166,7 +166,7 @@ export class Game {
     this.addUnit(u);
     return u;
   }
-  addUnit(u) { this.units.push(u); this.unitMap.set(u.id, u); return u; }
+  addUnit(u) { u._gref = this; this.units.push(u); this.unitMap.set(u.id, u); return u; }
   unitById(id) { return this.unitMap.get(id); }
 
   populateAnimals(mult = 1) {
@@ -284,7 +284,8 @@ export class Game {
   }
   edgeSpawn(angle, spread = 2) {
     const w = this.world;
-    const i = this.edgeTile(angle + rng.range(-0.12, 0.12) * spread);
+    let i = -1;
+    for (let k = 0; k < 10 && i < 0; k++) i = this.edgeTile(angle + rng.range(-0.12, 0.12) * spread + (k ? (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.35 : 0));
     if (i < 0) return null;
     return { x: (i % w.w) * TILE + HT, y: ((i / w.w) | 0) * TILE + FT };
   }

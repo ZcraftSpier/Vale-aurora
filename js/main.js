@@ -76,6 +76,7 @@ class App {
     g.on('shake', a => { this.shake = a; });
     g.on('season', () => { this.minimapDirty = true; });
     g.on('colonyFell', () => setTimeout(() => this.colonyFell(), 1500));
+    g.on('combat', u => this.onCombat(u));
     if (!this.globeUI) this.globeUI = new GlobeUI(this);
     this.renderer.resize();
     this.ui.closePanel();
@@ -135,6 +136,31 @@ class App {
     this.ui.closePanel(); this.ui.closeDrawer();
     if (m === 'globe') { this.ui.selectPower(POWERS[0]); if (this.ws.local && this.globeUI.sel < 0) this.globeUI.focusTile(this.ws.local.tile); this.globeUI.view.dirty = true; }
     this.ui.syncToolbar();
+  }
+  // câmera de combate: vai até o colono que entrou em luta e volta a velocidade para 1x
+  get combatCam() { try { return localStorage.getItem('va-combatcam') !== '0'; } catch (_) { return true; } }
+  onCombat(u) {
+    if (!this.combatCam || !this.running || u.dead) return;
+    const now = performance.now();
+    const cur = this.combatFollow;
+    if (cur && !cur.dead && cur.job?.type === 'fight') return;           // já acompanhando uma luta
+    if (this.combatAt && now - this.combatAt < 8000) return;            // evita pular de luta em luta
+    this.combatAt = now;
+    const g = this.game;
+    const foe = g.unitById(u.job?.target);
+    const msg = `Combate! ${u.fullName} luta contra ${foe ? foe.fullName : 'um inimigo'}`;
+    if (this.mode !== 'local') { this.ui.toast(msg, 'war', { pos: { x: u.x, y: u.y }, unitId: u.id }); return; }
+    if (this.speed > 1) this.ui.setSpeed(1);
+    this.focus(u.x, u.y);
+    this.ui.follow = u; this.combatFollow = u; this.combatIdle = 0;
+    this.ui.toast(msg, 'war', { pos: { x: u.x, y: u.y }, unitId: u.id });
+  }
+  updateCombatCam(dt) {
+    const u = this.combatFollow;
+    if (!u) return;
+    if (this.ui.follow !== u) { this.combatFollow = null; return; }       // o jogador mexeu na câmera
+    if (u.dead || !u.job || u.job.type !== 'fight') this.combatIdle += dt; else this.combatIdle = 0;
+    if (this.combatIdle > 2500) { this.ui.follow = null; this.combatFollow = null; }
   }
   showTile(tile) { this.setMode('globe'); this.globeUI.focusTile(tile); this.ui.openPanel('globe', tile); }
 
@@ -242,12 +268,13 @@ class App {
           if (f.z) c.z = f.sz + (f.z - f.sz) * e;
           if (f.t >= 1) this.focusAnim = null;
           this.renderer.clampCam();
-        } else if (this.ui.follow && !this.ui.follow.dead) {
+        } else if (this.ui.follow && !this.ui.follow.inside) {
           c.x += (this.ui.follow.x - c.x) * 0.15; c.y += (this.ui.follow.y - 10 - c.y) * 0.15;
           this.minimapDirty = true;
         }
         let sx = 0, sy = 0;
         if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= 0.9; if (this.shake < 0.5) this.shake = 0; c.x += sx; c.y += sy; }
+        this.updateCombatCam(dt);
         this.renderer.draw(dt);
         if (sx || sy) { c.x -= sx; c.y -= sy; }
         this.mmT += dt;
