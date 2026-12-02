@@ -1,7 +1,7 @@
 // Ícones em pixel art (sem emojis). Desenhados em 16x16 e ampliados sem suavização.
 import { painter, ObjArt, BuildingArt, TileArt, AnimalArt, makeFlames, makeCrown, canvas } from './art.js';
 import { O, T, TILE } from './config.js';
-import { drawPerson } from './sprites.js';
+import { chars3d, specFor } from './chars3d.js';
 import { MATERIALS, RARITY } from './items.js';
 
 const OUT = '#1a1410';
@@ -246,10 +246,10 @@ const LOOKS = {
   zombie: { skin: 'zombie', outfit: 'pfpn', outfitV: 3, hair: 'dap1', hairV: 10 },
 };
 function personIcon(race) {
-  const c = canvas(64, 64), ctx = c.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  drawPerson(ctx, LOOKS[race], 'idle', 0, 0, 32, 44, 1, null);
-  return fit(c, 24, 0, [18, 12, 28, 34]);
+  const c = canvas(32, 32);
+  const fake = { id: 3, race, look: LOOKS[race], sex: race === 'elf' ? 'f' : 'm', age: 25, equip: race === 'orc' ? { weapon: { base: 'machado', material: 'ferro', rarity: 0 } } : {} };
+  chars3d.portrait(c, specFor(fake), { full: true, px: 32, yaw: 0.4 });
+  return c;
 }
 
 export function icon(name) {
@@ -258,7 +258,7 @@ export function icon(name) {
   ensureArt();
   const k = name;
   if (A[k]) c = ascii(A[k], A[k + 'Pal']);
-  else if (k.startsWith('person:')) { c = personIcon(k.slice(7)); return c; } // não guarda: imagens podem estar carregando
+  else if (k.startsWith('person:')) c = personIcon(k.slice(7));
   else if (k.startsWith('animal:')) c = fit(animalArt.get(k.slice(7), 0, true), 24, 1);
   else if (k.startsWith('village:')) { const race = k.slice(8); c = fit(bldArt.get('hall', race, race === 'elf' ? '#27ae60' : race === 'orc' ? '#8a5a30' : '#c0392b', 3, 0), 24, 0); }
   else if (k === 'fire') c = fit(makeFlames()[1], 16, 0);
@@ -337,7 +337,6 @@ export function itemIcon(it) {
 }
 export function itemIconURL(it) { const key = 'url:item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : ''); let u = urlCache.get(key); if (!u) { u = itemIcon(it).toDataURL(); urlCache.set(key, u); } return u; }
 export function iconURL(name) {
-  if (name.startsWith('person:')) return icon(name).toDataURL();
   let u = urlCache.get(name);
   if (!u) { u = icon(name).toDataURL(); urlCache.set(name, u); }
   return u;

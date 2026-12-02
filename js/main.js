@@ -3,7 +3,6 @@ import { Game, clearTimers } from './game.js';
 import { Renderer } from './render.js';
 import { UI } from './ui.js';
 import { Input } from './input.js';
-import { preload, preloadList } from './sprites.js';
 import { saveGame, loadGame, saveMeta, saveSite, loadSite, deserializeLocal } from './save.js';
 import { coolLava, POWERS } from './powers.js';
 import { WorldSim } from './worldsim.js';
@@ -35,9 +34,8 @@ class App {
   get ws() { return this.game.ws; }
 
   async boot() {
-    const list = preloadList();
-    let done = 0;
-    await Promise.all(list.map(p => preload([p]).then(() => { done++; $('#loadfill').style.width = (done / list.length * 100) + '%'; })));
+    $('#loadfill').style.width = '100%';
+    if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]);
     $('#loadbar').classList.add('hidden');
     this.ui.paintIcons();
     $('#start-buttons').classList.remove('hidden');

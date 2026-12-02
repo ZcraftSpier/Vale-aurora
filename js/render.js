@@ -2,7 +2,7 @@
 import { TILE, HT, FT, CHUNK, T, O, isTree, isWater, DAY_TICKS } from './config.js';
 import { icon } from './icons.js';
 import { TileArt, ObjArt, BuildingArt, AnimalArt, PRIORITY, canvas, makeFlames, makeCrown, ANIMAL_SIZE } from './art.js';
-import { drawPerson, frameAt, ANIMS } from './sprites.js';
+import { chars3d } from './chars3d.js';
 import { hexToRgb } from './util.js';
 
 const CPX = CHUNK * TILE;
@@ -222,6 +222,7 @@ export class Renderer {
     vis.sort((a, b) => (a.dead ? -1e6 : 0) + (a.fly ? 1e6 : 0) + a.y - ((b.dead ? -1e6 : 0) + (b.fly ? 1e6 : 0) + b.y));
     const kcol = new Map(); for (const k of g.kingdoms.values()) kcol.set(k.id, k.color);
     const tiny = z < 0.8;
+    const persons = [];
     for (const u of vis) {
       const [sx, sy] = S(u.x, u.y);
       if (tiny) {
@@ -230,7 +231,14 @@ export class Renderer {
         ctx.fillRect(sx - s / 2, sy - s, s, s);
         continue;
       }
-      this.drawUnit(ctx, u, sx, sy, z, kcol);
+      if (u.isPerson) { this.drawUnit(ctx, u, sx, sy, z, kcol, 'base'); persons.push(u); }
+      else this.drawUnit(ctx, u, sx, sy, z, kcol);
+    }
+    // personagens 3D por cima do mapa, alinhados pelos pés
+    if (persons.length) {
+      const gl = chars3d.render(persons, c, W, H, kcol, this.time / 1000);
+      if (gl) { ctx.imageSmoothingEnabled = false; ctx.drawImage(gl, 0, 0, W, H); }
+      for (const u of persons) { const [sx, sy] = S(u.x, u.y); this.drawUnit(ctx, u, sx, sy, z, kcol, 'over'); }
     }
     // chamas
     for (const i of fires) {
@@ -285,30 +293,24 @@ export class Renderer {
     }
   }
 
-  drawUnit(ctx, u, sx, sy, z, kcol) {
+  drawUnit(ctx, u, sx, sy, z, kcol, mode = 'all') {
     const g = this.g;
-    if (u.dead) ctx.globalAlpha = Math.max(0.15, 1 - u.deadT / 500);
+    if (mode !== 'over' && u.dead && !u.isPerson) ctx.globalAlpha = Math.max(0.15, 1 - u.deadT / 500);
     // sombra / marcador do reino
-    if (!u.dead) {
+    if (mode !== 'over' && !u.dead) {
       const kc = u.isPerson ? kcol.get(u.kingdom) : null;
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       const sw = u.species === 'dragon' ? 18 : u.isPerson ? 6 : 6;
       ctx.beginPath(); ctx.ellipse(sx, sy + (u.fly ? 0 : -1 * z), sw * z, sw * 0.4 * z, 0, 0, Math.PI * 2); ctx.fill();
       if (kc && z > 0.9) { ctx.fillStyle = kc; ctx.globalAlpha = 0.75; ctx.fillRect(sx - 2 * z, sy - 0.5 * z, 4 * z, 1.2 * z); ctx.globalAlpha = 1; }
     }
+    if (mode === 'base') return;
     if (u.isPerson) {
-      const fr = frameAt(u.anim in ANIMS ? u.anim : 'idle', u.animT);
-      const s = z * PSCALE * (u.isChild ? 0.62 + u.age / 14 * 0.3 : 1);
-      drawPerson(ctx, u.look, u.anim in ANIMS ? u.anim : 'idle', fr, u.dir, sx, sy, s, u.tool ? { ...(u.gear || {}), weapon: u.tool.weapon, wv: u.tool.wv, shield: null } : u.gear);
-      if (u.role === 'king' && !u.dead) {
-        const cw = 9 * z * 0.7, chh = 6 * z * 0.7;
-        const yo = u.anim === 'sleep' ? -8 : -31;
-        ctx.drawImage(this.crown, sx - cw / 2, sy + yo * s - chh / 2 + (u.anim === 'walk' && (fr === 1 || fr === 4) ? z : 0), cw, chh);
-      }
+      const s = z * (u.isChild ? 0.62 + u.age / 14 * 0.3 : 1);
       if (u.carry && !u.dead && z > 1.3) {
         const col = { wood: '#8a5a30', stone: '#9a9ea5', iron: '#b5602d', gold: '#ffd23f', food: '#c8233c' }[u.carry.res] || '#fff';
-        ctx.fillStyle = '#222'; ctx.fillRect(sx - 3 * z, sy - 36 * s, 6 * z, 4 * z);
-        ctx.fillStyle = col; ctx.fillRect(sx - 2.5 * z, sy - 35.5 * s, 5 * z, 3 * z);
+        ctx.fillStyle = '#222'; ctx.fillRect(sx - 3 * z, sy - 41 * s, 6 * z, 4 * z);
+        ctx.fillStyle = col; ctx.fillRect(sx - 2.5 * z, sy - 40.5 * s, 5 * z, 3 * z);
       }
       if (u.disease > 0 && !u.dead && z > 1.3) { ctx.fillStyle = '#9ef7a8'; ctx.fillRect(sx + 4 * z, sy - 30 * s, 2 * z, 2 * z); }
     } else {

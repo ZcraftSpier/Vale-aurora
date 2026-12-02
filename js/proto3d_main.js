@@ -1,5 +1,5 @@
 // Cena de teste 3D: praça da vila com uma galeria de personagens, um duelo e aldeões andando.
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.min.js';
 import { makeCharacter, animate } from './proto3d.js';
 import { MATERIALS, RARITY } from './items.js';
 

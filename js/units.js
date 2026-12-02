@@ -1,7 +1,7 @@
 // Unidades: pessoas e animais, necessidades, IA de trabalho, combate e vida social.
 import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree, isWater, BUILDINGS } from './config.js';
 import { rng, makeName, makeSurname, clamp } from './util.js';
-import { ANIMS, animDuration } from './sprites.js';
+import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
 import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear } from './items.js';
 

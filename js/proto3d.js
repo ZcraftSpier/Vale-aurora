@@ -1,6 +1,6 @@
 // Protótipo: personagens 3D com texturas em pixel art (estilo voxel).
 // Mostra a diferença entre raças e equipamentos. Gerado 100% por código.
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.min.js';
 import { MATERIALS, RARITY } from './items.js';
 
 // ---------------- texturas pixel ----------------
@@ -26,12 +26,21 @@ function shade(hex, f) {
 function rnd(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 function noiseFill(px, w, h, cols, seed, p = 0.25) { const r = rnd(seed); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = r(); px(x, y, v < p ? cols[1] : v < p * 1.6 ? cols[2] || cols[0] : cols[0]); } }
 
+const matCache = new Map(), geoCache = new Map();
 function mat(tex, opts = {}) {
-  return new THREE.MeshLambertMaterial({ map: tex, transparent: !!opts.transparent, alphaTest: opts.transparent ? 0.5 : 0, emissive: opts.emissive || 0x000000, emissiveIntensity: opts.ei || 0, emissiveMap: opts.emissive ? tex : null });
+  const key = tex.uuid + '|' + (opts.transparent ? 1 : 0) + '|' + (opts.emissive ? opts.emissive.getHexString() + opts.ei : '');
+  let m = matCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshLambertMaterial({ map: tex, transparent: !!opts.transparent, alphaTest: opts.transparent ? 0.5 : 0, emissive: opts.emissive || 0x000000, emissiveIntensity: opts.ei || 0, emissiveMap: opts.emissive ? tex : null });
+  matCache.set(key, m);
+  return m;
 }
 // caixa com material por face: ordem do three = +x, -x, +y, -y, +z(frente), -z(trás)
 function box(w, h, d, mats, cast = true) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
+  const gk = w.toFixed(4) + ',' + h.toFixed(4) + ',' + d.toFixed(4);
+  let geo = geoCache.get(gk);
+  if (!geo) { geo = new THREE.BoxGeometry(w, h, d); geoCache.set(gk, geo); }
+  const m = new THREE.Mesh(geo, mats);
   m.castShadow = cast; m.receiveShadow = true;
   return m;
 }

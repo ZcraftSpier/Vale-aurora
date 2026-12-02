@@ -29,10 +29,9 @@ Para jogar no celular, publique a pasta em qualquer hospedagem estática (GitHub
 
 ## Arte
 
-- Personagens: [Mana Seed Character Base (demo)](https://seliel-the-shaper.itch.io/character-base) por Seliel the Shaper — sistema "paper doll" com corpo, roupa, cabelo, chapéu, arma e escudo. Orcs e zumbis são recolorações do corpo base.
-- Terreno, árvores, construções, animais, efeitos e todos os ícones da interface são pixel art gerada por código (`js/art.js`, `js/icons.js`), na mesma densidade de pixels dos personagens (tile de 32 px).
-
-> Licença dos sprites Mana Seed: uso comercial e não comercial permitido, mas os arquivos originais não devem ser redistribuídos como assets avulsos. Se tornar o repositório público, considere isso.
+- **Personagens**: modelos voxel 3D com texturas em pixel art, gerados por código (`js/proto3d.js`, `js/chars3d.js`) e desenhados sobre o mapa com [three.js](https://threejs.org) (licença MIT, em `js/vendor`). Raça, pele, cabelo, roupa, armadura, elmo, arma e escudo aparecem no modelo; itens épicos e lendários brilham.
+- Terreno, árvores, construções, animais, efeitos e ícones: pixel art gerada por código (`js/art.js`, `js/icons.js`).
+- `dist/vale-aurora-3d-teste.html`: cena de demonstração só com os personagens.
 
 ## Estrutura
 

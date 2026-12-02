@@ -1,7 +1,7 @@
 // Interface: barras, gaveta de poderes, painéis de inspeção, reinos e crônica.
 import { POWERS, CATS } from './powers.js';
 import { TILE, TRAITS, SKILLS, SKILL_LABEL, RACES, TILE_NAMES, OBJ_NAMES, RES_ICON, RES_NAMES, BUILDINGS, DAY_TICKS } from './config.js';
-import { drawPortrait } from './sprites.js';
+import { chars3d, specFor } from './chars3d.js';
 import { ANIMAL_NAMES } from './units.js';
 import { ico, iconURL, LOG_ICON, itemIconURL } from './icons.js';
 import { stats, xpNext, SLOT_NAME, RARITY, MATERIALS } from './items.js';
@@ -150,7 +150,7 @@ export class UI {
     body.scrollTop = force ? 0 : st;
     // pós-processamento
     const pc = body.querySelector('canvas.portrait');
-    if (pc && v.kind === 'unit' && v.ref.isPerson) drawPortrait(pc, v.ref.look, v.ref.gear);
+    if (pc && v.kind === 'unit' && v.ref.isPerson) chars3d.portrait(pc, specFor(v.ref, this.g.kingdoms.get(v.ref.kingdom)?.color), { full: false, px: 64 });
     else if (pc && v.kind === 'unit') this.animalPortrait(pc, v.ref);
     body.querySelectorAll('[data-unit]').forEach(el => el.addEventListener('click', () => { const u = this.g.unitById(+el.dataset.unit); if (u) this.selectUnit(u, true); }));
     body.querySelectorAll('[data-kingdom]').forEach(el => el.addEventListener('click', () => { const k = this.g.kingdoms.get(+el.dataset.kingdom); if (k) { this.openPanel('kingdom', k); if (k.capital) this.app.focus(k.capital.x * TILE, k.capital.y * TILE); } }));
@@ -164,7 +164,7 @@ export class UI {
       el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(); }); el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this.hideTooltip(); });
     });
     const dc = body.querySelector('canvas.dollcv');
-    if (dc && v.kind === 'unit') drawPortrait(dc, v.ref.look, v.ref.gear);
+    if (dc && v.kind === 'unit') chars3d.portrait(dc, specFor(v.ref, this.g.kingdoms.get(v.ref.kingdom)?.color), { full: true, px: 72, yaw: 0.35 });
     body.querySelectorAll('[data-tile]').forEach(el => el.addEventListener('click', () => this.app.showTile(+el.dataset.tile)));
     const fb = body.querySelector('#btn-follow');
     if (fb) fb.addEventListener('click', () => { this.follow = this.follow ? null : v.ref; this.render(); });
