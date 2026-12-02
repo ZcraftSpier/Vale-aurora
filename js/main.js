@@ -7,6 +7,7 @@ import { saveGame, loadGame, saveMeta, saveSite, loadSite, deserializeLocal } fr
 import { coolLava, POWERS } from './powers.js';
 import { WorldSim } from './worldsim.js';
 import { GlobeUI } from './globeui.js';
+import { SCENARIOS, scenarioRaces, applyScenario, rollJoinRequest } from './stories.js';
 import { TILE, TICKS_PER_SEC } from './config.js';
 import { reseed, resetPlaces, clamp } from './util.js';
 
@@ -79,6 +80,7 @@ class App {
     g.on('combat', u => this.onCombat(u));
     g.on('hit', e => this.onHit(e));
     g.on('kill', e => this.onKill(e));
+    g.on('joinreq', () => this.onJoinRequest());
     if (!this.globeUI) this.globeUI = new GlobeUI(this);
     this.renderer.resize();
     this.ui.closePanel();
@@ -111,11 +113,13 @@ class App {
     }, 30);
   }
   // 2) funda a civilização observada
-  foundColony(tile, race) {
+  foundColony(tile, race, scenarioId = 'vila') {
     const g = this.game, ws = g.ws, o = this.planetOpts || { w: 120, h: 90, factions: 5 };
+    const sc = SCENARIOS.find(s => s.id === scenarioId) || SCENARIOS[0];
     this.ui.closePanel();
     ws.factions.size === 0 && g.log('Um novo mundo desperta. Que a história comece!', 'kingdom');
-    const k = g.newColony({ ws, tile, race, w: o.w, h: o.h, pop: 10 });
+    const k = g.newColony({ ws, tile, race, w: o.w, h: o.h, pop: sc.pop, races: scenarioRaces(sc, race) });
+    const intro = applyScenario(g, k, sc);
     if ([...ws.factions.values()].filter(f => !f.local).length === 0) ws.populate(tile, o.factions ?? 5);
     this.globeUI.choose = null;
     this.renderer.setGame(g);
@@ -123,7 +127,20 @@ class App {
     this.centerCamera(k);
     this.lastSaveDay = g.day;
     this.setMode('local');
-    if (!localStorage.getItem('va-helped')) { try { localStorage.setItem('va-helped', '1'); } catch (_) {} this.ui.openHelp(); }
+    const help = !localStorage.getItem('va-helped');
+    this.ui.openStory({ title: intro.title, kicker: 'Cenário • ' + sc.diff, html: intro.html, units: intro.units, buttons: [{ label: 'Começar', cls: 'primary', fn: () => { if (help) { try { localStorage.setItem('va-helped', '1'); } catch (_) {} this.ui.openHelp(); } } }] });
+  }
+  // alguém quer se juntar à colônia: pausa e pergunta ao jogador
+  onJoinRequest() {
+    if (this.mode !== 'local' || !$('#modal').classList.contains('hidden')) return;
+    const req = rollJoinRequest(this.game);
+    if (!req) return;
+    const prev = this.speed; this.ui.setSpeed(0);
+    const resume = () => { if (this.speed === 0) this.ui.setSpeed(prev || 1); };
+    this.ui.openStory({ title: req.title, kicker: 'Pedido de entrada', html: req.text, units: req.us, locked: true, buttons: [
+      { label: req.refuse, fn: () => { req.doRefuse(); resume(); } },
+      { label: req.accept, cls: 'primary', fn: () => { req.doAccept(); resume(); } },
+    ] });
   }
   centerCamera(k) {
     const c = this.renderer.cam, g = this.game;

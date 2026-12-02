@@ -1,5 +1,6 @@
 // Reinos, cidades e construções: economia, planejamento urbano, diplomacia e guerra.
-import { TILE, BUILDINGS, O, T, DAY_TICKS, isTree, isWater, RES_NAMES } from './config.js';
+import { TILE, BUILDINGS, O, T, DAY_TICKS, isTree, isWater, RES_NAMES, ORES } from './config.js';
+const RES_OBJ = {}; for (const [o, v] of Object.entries(ORES)) RES_OBJ[v.res] = +o;
 import { rng, makePlace, makeKingdomName, KINGDOM_COLORS, clamp } from './util.js';
 import { makeItem, BASES, MATERIALS, itemPower, equipItem, stats, rollRarity, starterItem, SLOTS, pickParts, PARTS } from './items.js';
 
@@ -124,7 +125,7 @@ export class Kingdom {
     this.color = o.color;
     this.name = o.name;
     this.towns = [];
-    this.stock = o.stock || { food: 40, wood: 30, stone: 15, iron: 0, gold: 0 };
+    this.stock = o.stock || { food: 40, wood: 30, stone: 15, iron: 0, gold: 0, copper: 6, tin: 3, coal: 0 };
     this.produced = {};
     this.rel = o.rel || {}; // opinião sobre outros reinos
     this.wars = new Set(o.wars || []);
@@ -303,32 +304,37 @@ export class Kingdom {
     const militia = this.members.filter(u => !u.isChild && u.role === 'worker').slice(0, Math.ceil(this.pop / 3));
     const inArmory = slot => this.armory.filter(it => it.slot === slot && !it.reserved).length;
     const lacking = (list, slot) => list.filter(u => !u.equip?.[slot]).length - inArmory(slot);
+    const metal = (s.iron || 0) + (s.copper || 0) * 0.7 + (s.silver || 0) + (s.mithril || 0) * 3 + (s.adamant || 0) * 4;
     let slot = null;
     for (const sl of ['weapon', 'shield', 'armor', 'helmet']) if (lacking(fighters, sl) > 0) { slot = sl; break; }
     if (!slot && lacking(militia, 'weapon') > 0) slot = 'weapon';
     if (!slot && lacking(militia, 'armor') > 0 && rng.chance(0.5)) slot = 'armor';
     if (!slot && s.gold >= 4 && skill >= 6 && inArmory('trinket') === 0 && rng.chance(0.3)) slot = 'trinket';
-    if (!slot && this.armory.length < 3 && s.iron > 25 && skill >= 5) slot = rng.pick(['weapon', 'shield', 'armor', 'helmet']); // melhorias
+    if (!slot && this.armory.length < 3 && metal > 25 && skill >= 5) slot = rng.pick(['weapon', 'shield', 'armor', 'helmet']); // melhorias
     if (!slot) return null;
     let base;
     if (slot === 'weapon') base = this.race === 'orc' ? rng.pick(['machado', 'machado', 'maca']) : this.race === 'elf' ? rng.pick(['espada', 'espada', 'maca']) : rng.pick(['espada', 'machado', 'maca']);
     else if (slot === 'shield') base = skill >= 10 ? 'paves' : skill >= 4 ? 'escudo' : 'broquel';
-    else if (slot === 'armor') base = skill >= 12 && s.iron >= 12 ? 'placas' : skill >= 5 && s.iron >= 7 ? 'cota' : 'gibao';
+    else if (slot === 'armor') base = skill >= 12 && metal >= 12 ? 'placas' : skill >= 5 && metal >= 7 ? 'cota' : 'gibao';
     else if (slot === 'helmet') base = 'elmo';
     else base = rng.pick(['amuleto', 'anel']);
-    let material;
-    if (BASES[base].soft) material = 'couro';
-    else if (BASES[base].jewel) material = skill >= 12 && this.race === 'elf' ? 'elfico' : 'ouro';
-    else if (this.race === 'elf' && skill >= 12 && s.gold >= 1 && s.iron >= 4) material = 'elfico';
-    else if (skill >= 8 && s.iron >= 6) material = 'aco';
-    else if (skill >= 3 && s.iron >= 3) material = 'ferro';
-    else material = 'bronze';
+    // escolhe o melhor metal que o ferreiro domina e que há no estoque
+    const mult = slot === 'armor' ? 2 : 1;
+    const afford = m => Object.entries(MATERIALS[m].cost).every(([r, v]) => (s[r] || 0) >= v * mult + (r === 'gold' ? 0 : 0));
+    let cands;
+    if (BASES[base].soft) cands = ['couro'];
+    else if (BASES[base].jewel) cands = [this.race === 'elf' && skill >= 10 ? 'elfico' : null, skill >= 14 && (s.mithril || 0) >= 6 ? 'mitril' : null, 'ouro', 'prata'].filter(Boolean);
+    else cands = ['adamantina', 'mitril', this.race === 'elf' ? 'elfico' : null, 'aco', this.race === 'elf' ? 'prata' : null, 'ferro', 'bronze', 'cobre'].filter(Boolean);
+    const material = cands.find(m => (MATERIALS[m].skill || 0) <= skill && afford(m));
+    if (!material) return null;
     const M = MATERIALS[material];
-    const cost = { iron: M.iron * (slot === 'armor' ? 2 : 1), wood: 2, gold: M.gold || 0, food: BASES[base].soft ? 6 : 0 };
+    const cost = { wood: 2, food: BASES[base].soft ? 6 : 0 };
+    for (const [r, v] of Object.entries(M.cost)) cost[r] = (cost[r] || 0) + v * mult;
     for (const [r, v] of Object.entries(cost)) if ((s[r] || 0) < v) return null;
     // o ferreiro desenha a peça: escolhe cada parte conforme a habilidade e o ouro disponível
-    const pp = pickParts(base, material, skill, this.race, Math.max(0, (s.gold || 0) - cost.gold));
-    cost.gold += pp.gold;
+    const pp = pickParts(base, material, skill, this.race, Math.max(0, (s.gold || 0) - (cost.gold || 0)), s.gems || 0);
+    cost.gold = (cost.gold || 0) + pp.gold;
+    if (pp.gems) cost.gems = (cost.gems || 0) + pp.gems;
     return { base, material, cost, slot, parts: pp.parts };
   }
   forgeItem(g, smith, plan) {
@@ -471,7 +477,8 @@ export class Kingdom {
     // fazendas
     const farms = this.buildingsOf('farm').filter(b => b.done && b.town === (town && town.id));
     if (farms.length) { const f = rng.pick(farms); opts.push({ p: 5 + u.skills.agricultura * 0.3 + (this.ripe > 0 ? 3 : 0) + (s.food < this.pop * 3 ? 4 : 0), farm: f }); }
-    const foodNeed = s.food < this.pop * 6;
+    const sIdx = g.seasonIdx; // estoca comida no verão e outono para atravessar o inverno
+    const foodNeed = s.food < Math.max(this.pop, 4) * (sIdx === 1 || sIdx === 2 ? 16 : sIdx === 3 ? 10 : 7);
     const woodNeed = s.wood < 60 + this.pop * 2;
     const stoneNeed = s.stone < 40 + this.pop;
     if (woodNeed) opts.push({ p: 4 + u.skills.corte * 0.3 + (s.wood < 20 ? 3 : 0), gather: 'wood' });
@@ -479,6 +486,16 @@ export class Kingdom {
     const smithy = this.findBuilding('smithy');
     if (s.iron < (smithy ? 40 : 20)) opts.push({ p: (smithy ? 4.2 : 2.5) + u.skills['mineração'] * 0.25, gather: 'iron' });
     if (s.gold < 10 && this.pop > 8) opts.push({ p: 1.5, gather: 'gold' });
+    // outros minérios: cobre e estanho (bronze), carvão (aço), prata, gemas e os veios raros
+    const mine = u.skills['mineração'] * 0.25 - (s.food < this.pop * 8 ? 99 : 0) - (s.stone < 30 || s.wood < 40 ? 3 : 0); // com pouca comida, ninguém vai atrás de minérios raros
+    if (smithy && (s.copper || 0) < 20) opts.push({ p: 3.4 + mine, gather: 'copper' });
+    if (smithy && (s.tin || 0) < 10) opts.push({ p: 2.8 + mine, gather: 'tin' });
+    if (smithy && (s.coal || 0) < 20) opts.push({ p: 3 + mine, gather: 'coal' });
+    if (smithy && (s.silver || 0) < 12) opts.push({ p: 1.8 + mine, gather: 'silver' });
+    if (smithy && (s.gems || 0) < 8 && this.pop > 5) opts.push({ p: 1.6 + mine, gather: 'gems' });
+    if (mine > -50 && smithy && (s.mithril || 0) < 12) opts.push({ p: 3.6 + mine, gather: 'mithril', far: true });
+    if (smithy && (s.adamant || 0) < 8) opts.push({ p: 3.6 + mine, gather: 'adamant', far: true });
+    if ((s.arcane || 0) < 10 && this.pop > 6) opts.push({ p: 2 + mine, gather: 'arcane', far: true });
     if (foodNeed) {
       opts.push({ p: 4 + u.skills['caça'] * 0.3 + (s.food < this.pop * 2 ? 3 : 0), hunt: true });
       opts.push({ p: 3.5 + u.skills['caça'] * 0.2 + (s.food < this.pop * 2 ? 2 : 0), fish: true });
@@ -494,14 +511,15 @@ export class Kingdom {
       if (o.farm) { const j = o.farm.nextFarmTask(g, u); if (j) return j; continue; }
       if (o.gather) {
         const kind = o.gather;
+        const oid = kind === 'stone' ? O.ROCK : RES_OBJ[kind];
         const pred = kind === 'wood'
           ? (i => isTree(w.obj[i]) && w.oval[i] >= 200 && !g.claims.has(i) && w.region[w.adjacentPassable(i)] === reg && !g.unreachable(u, i))
-          : (i => w.obj[i] === (kind === 'stone' ? O.ROCK : kind === 'iron' ? O.IRON : O.GOLD) && !g.claims.has(i) && w.adjacentPassable(i, reg) >= 0 && !g.unreachable(u, i));
-        const tile = w.findNear(cx, cy, rad, pred);
+          : (i => w.obj[i] === oid && !g.claims.has(i) && w.adjacentPassable(i, reg) >= 0 && !g.unreachable(u, i));
+        const tile = w.findNear(cx, cy, o.far ? rad + 14 : rad, pred);
         if (tile >= 0) {
           g.claims.set(tile, u.id);
           return kind === 'wood' ? { type: 'gather', kind: 'wood', tile, skill: 'corte', status: 'Cortando árvore' }
-            : { type: 'gather', kind, obj: w.obj[tile], tile, skill: 'mineração', status: kind === 'stone' ? 'Minerando pedra' : kind === 'iron' ? 'Minerando ferro' : 'Minerando ouro' };
+            : { type: 'gather', kind, obj: w.obj[tile], tile, skill: 'mineração', status: kind === 'stone' ? 'Minerando pedra' : kind === 'arcane' ? 'Extraindo cristal arcano' : 'Minerando ' + RES_NAMES[kind].toLowerCase() };
         }
         continue;
       }

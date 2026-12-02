@@ -1,5 +1,5 @@
 // Poderes divinos (estilo god game): criar seres, desastres, bênçãos e terraformação.
-import { TILE, HT, FT, T, O, isTree, isWater } from './config.js';
+import { TILE, HT, FT, T, O, isTree, isWater, ORES } from './config.js';
 import { rng } from './util.js';
 
 function tileAt(g, x, y) { return { tx: (x / TILE) | 0, ty: (y / TILE) | 0 }; }
@@ -101,7 +101,7 @@ export const POWERS = [
   { id: 'snow', cat: 'terrain', icon: 'tile:SNOW', name: 'Neve', r: 2, brush: true, apply: (g, x, y) => paint(g, x, y, T.SNOW) },
   { id: 'ore', cat: 'terrain', icon: 'ore', name: 'Minérios', r: 1, brush: true, apply: (g, x, y) => {
     const w = g.world;
-    forTiles(g, x, y, 1, (xx, yy, i) => { if (!w.obj[i] && w.bld[i] < 0 && !isWater(w.tiles[i]) && w.tiles[i] !== T.MOUNTAIN && rng.chance(0.5)) { const r = rng.next(); w.setObj(xx, yy, r < 0.5 ? O.ROCK : r < 0.85 ? O.IRON : O.GOLD, 0, r < 0.5 ? 6 : r < 0.85 ? 5 : 3); w.regionsDirty = true; } });
+    forTiles(g, x, y, 1, (xx, yy, i) => { if (!w.obj[i] && w.bld[i] < 0 && !isWater(w.tiles[i]) && w.tiles[i] !== T.MOUNTAIN && rng.chance(0.5)) { const r = rng.next(); { const oo = r < 0.45 ? O.ROCK : r < 0.62 ? O.IRON : r < 0.74 ? O.COPPER : r < 0.82 ? O.COAL : r < 0.88 ? O.TIN : r < 0.92 ? O.GOLD : r < 0.95 ? O.SILVER : r < 0.97 ? O.GEMS : r < 0.985 ? O.MITHRIL : r < 0.993 ? O.ADAMANT : O.ARCANE; w.setObj(xx, yy, oo, 0, oo === O.ROCK ? 6 : ORES[oo].hp); } w.regionsDirty = true; } });
     return true;
   } },
   // reinos

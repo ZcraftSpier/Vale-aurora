@@ -13,13 +13,17 @@ export const RARITY = [
   { id: 4, name: 'Lendário', color: '#ffb233', mul: 2.5 },
 ];
 export const MATERIALS = {
-  bronze: { name: 'Bronze', tier: 1, color: '#c8883a', light: '#f0b66a', iron: 2 },
-  ferro: { name: 'Ferro', tier: 2, color: '#8f969e', light: '#c9ced4', iron: 3 },
-  aco: { name: 'Aço', tier: 3, color: '#b8c4d0', light: '#eef4fa', iron: 5 },
-  elfico: { name: 'Prata Élfica', tier: 4, color: '#d8e8ff', light: '#ffffff', iron: 4, gold: 1 },
-  mitril: { name: 'Mitril', tier: 5, color: '#7fe0ff', light: '#dffaff', iron: 0 },
-  couro: { name: 'Couro', tier: 1, color: '#8a5a30', light: '#b88050', iron: 0 },
-  ouro: { name: 'Ouro', tier: 3, color: '#e0b030', light: '#fff0a0', iron: 0, gold: 2 },
+  // cost: minérios gastos por peça (armaduras gastam o dobro); skill: habilidade de forja mínima
+  bronze: { name: 'Bronze', tier: 1, color: '#c8883a', light: '#f0b66a', cost: { copper: 2, tin: 1 }, skill: 0 },
+  cobre: { name: 'Cobre', tier: 1, color: '#d07a40', light: '#f8b080', cost: { copper: 3 }, skill: 0 },
+  ferro: { name: 'Ferro', tier: 2, color: '#8f969e', light: '#c9ced4', cost: { iron: 3 }, skill: 2 },
+  aco: { name: 'Aço', tier: 3, color: '#b8c4d0', light: '#eef4fa', cost: { iron: 4, coal: 2 }, skill: 7 },
+  prata: { name: 'Prata', tier: 3, color: '#cfd6de', light: '#ffffff', cost: { silver: 3, coal: 1 }, skill: 6 },
+  elfico: { name: 'Prata Élfica', tier: 4, color: '#d8e8ff', light: '#ffffff', cost: { silver: 3, gold: 1 }, skill: 10 },
+  mitril: { name: 'Mitril', tier: 5, color: '#7fe0ff', light: '#dffaff', cost: { mithril: 3, coal: 1 }, skill: 12 },
+  adamantina: { name: 'Adamantina', tier: 6, color: '#c02848', light: '#ff8aa0', cost: { adamant: 2, coal: 3 }, skill: 15 },
+  couro: { name: 'Couro', tier: 1, color: '#8a5a30', light: '#b88050', cost: {} },
+  ouro: { name: 'Ouro', tier: 3, color: '#e0b030', light: '#fff0a0', cost: { gold: 2 } },
 };
 // slot: weapon | shield | armor | helmet | trinket
 export const BASES = {
@@ -124,23 +128,24 @@ for (const b of ['amuleto', 'anel']) PARTS[b] = JEWEL_PARTS;
 const BASE_FEM = { espada: 1, maca: 1, cota: 1, placas: 1 };
 
 // escolhe partes conforme a habilidade do ferreiro, o ouro disponível e o gosto da raça
-export function pickParts(base, material, skill = 0, race = null, gold = 99) {
+export function pickParts(base, material, skill = 0, race = null, gold = 99, gems = 99) {
   const defs = PARTS[base] || [];
   const parts = [];
-  let goldUsed = 0;
+  let goldUsed = 0, gemsUsed = 0;
   for (const P of defs) {
-    const opts = Object.entries(P.vars).filter(([, v]) => (v.min || 0) <= skill && (!v.gold || goldUsed + v.gold <= gold));
+    let opts = Object.entries(P.vars).filter(([, v]) => (v.min || 0) <= skill && (!v.gold || goldUsed + v.gold <= gold) && (!(v.gem || v.gemk) || gemsUsed < gems));
+    if (!opts.length) opts = [Object.entries(P.vars)[0]];
     const w = opts.map(([k, v]) => (v.race === race ? 3 : 1) * (v.min ? 1 + v.min / 10 : 1) * (k === 'nenhum' || k === 'nenhuma' ? 0.6 : 1));
     let r = rng.next() * w.reduce((a, b) => a + b, 0), pick = opts[0];
     for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) { pick = opts[i]; break; } }
     const [k, v] = pick;
-    goldUsed += v.gold || 0;
+    goldUsed += v.gold || 0; if (v.gem || v.gemk) gemsUsed++;
     const part = { slot: P.slot, v: k };
     if (P.metal) part.m = v.mat || (P.main || P.slot === 'lamina' || P.slot === 'cabeca' || P.slot === 'forma' ? material : (rng.chance(0.3) && skill >= 6 ? rng.pick(['ouro', 'bronze', material]) : material));
     if (v.gem || v.gemk) part.gem = v.gemk || rng.pick(Object.keys(GEMS));
     parts.push(part);
   }
-  return { parts, gold: goldUsed };
+  return { parts, gold: goldUsed, gems: gemsUsed };
 }
 export function partInfo(base, part) { const P = (PARTS[base] || []).find(p => p.slot === part.slot); return P ? { def: P, v: P.vars[part.v] || {} } : null; }
 export function gemColor(g) { return (GEMS[g] || GEMS.rubi)[1]; }

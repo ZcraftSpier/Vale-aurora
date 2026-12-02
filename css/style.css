@@ -286,3 +286,24 @@ body.cinema #chosen-btn { opacity: 0.5; }
 .chosen-tag i { width: 9px; height: 9px; background: #ffe14a; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
 .chosen-perks .chip { border-color: rgba(255,225,74,0.5); color: #ffe9a0; background: rgba(255,210,60,0.1); }
 .btn.gold { background: linear-gradient(180deg, #ffe14a, #d9a520); color: #2a1c04; border-color: #ffe14a; font-weight: 700; }
+
+/* ---- cartas de história ---- */
+.story h2 { margin: 2px 0 10px; }
+.st-kicker { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #e0a040; }
+.st-units { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px; }
+.st-unit { flex: 0 0 auto; width: 96px; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 6px 4px; border-radius: 10px; background: rgba(255,240,210,0.05); border: 1px solid rgba(255,240,210,0.1); }
+.st-unit canvas { width: 64px; height: 64px; image-rendering: pixelated; border-radius: 8px; background: radial-gradient(circle, #3a4a32, #1a2016); }
+.st-unit b { font-size: 13px; margin-top: 3px; }
+.st-unit small { font-size: 11px; color: #9a907e; }
+.st-unit em { font-size: 10px; color: #c8b890; font-style: normal; }
+.st-text { line-height: 1.5; font-size: 14px; color: #e8dcc4; }
+.st-text i { color: #f0e0b8; }
+.st-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+.st-btns .btn { min-width: 120px; }
+.backstory { margin: 6px 0 2px; padding: 6px 10px; border-left: 3px solid #c89a4a; background: rgba(200,154,74,0.08); border-radius: 0 6px 6px 0; font-size: 13px; color: #e8dcc4; }
+.scen { display: grid; gap: 6px; margin-top: 4px; }
+.scen button { text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,240,210,0.15); background: rgba(255,240,210,0.04); color: inherit; font-family: inherit; }
+.scen button.on { border-color: #e0a040; background: rgba(224,160,64,0.15); }
+.scen b { display: block; font-size: 14px; }
+.scen small { color: #9a907e; font-size: 12px; }
+.scen i { float: right; font-style: normal; font-size: 11px; color: #e0a040; }

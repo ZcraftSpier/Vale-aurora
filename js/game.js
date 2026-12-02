@@ -1,5 +1,5 @@
 // Núcleo da simulação: tempo, clima, eventos, reinos, mortes, nascimentos e poderes.
-import { TILE, HT, FT, DAY_TICKS, DAYS_PER_SEASON, SEASONS, YEAR_DAYS, T, O, isTree, isWater, BUILDINGS, TILE_COST, RACES } from './config.js';
+import { TILE, HT, FT, DAY_TICKS, DAYS_PER_SEASON, SEASONS, YEAR_DAYS, T, O, isTree, isWater, BUILDINGS, TILE_COST, RACES, ORES } from './config.js';
 import { World } from './world.js';
 import { Unit, makeLook } from './units.js';
 import { makeItem, equipItem, randomLoot, refreshMaxHp } from './items.js';
@@ -62,14 +62,19 @@ export class Game {
 
   // ---------- criação ----------
   // gera o mapa local para um tile do planeta e funda (ou recria) a civilização observada
-  newColony({ ws, tile, race, w = 120, h = 90, faction = null, pop = 8 }) {
+  newColony({ ws, tile, race, w = 120, h = 90, faction = null, pop = 8, races = null }) {
     this.ws = ws; ws.g = this;
     const seed = (ws.seed * 7919 + tile * 104729) >>> 0;
     this.seed = seed;
     this.world = new World(w, h, seed);
     this.world.generate(ws.planet.climate(tile));
     const spot = this.findSettleSpot(0) || { x: w >> 1, y: h >> 1 };
-    const k = this.foundKingdom(race, spot.x, spot.y, pop);
+    let founders = null;
+    if (races) {
+      const ww = this.world; founders = [];
+      for (const r of races) { const sp = ww.findNear(spot.x + rng.int(-3, 3), spot.y + 3 + rng.int(0, 2), 6, j => ww.passable(j) && !isWater(ww.tiles[j])); if (sp >= 0) founders.push(this.spawnPerson(r, (sp % ww.w) * TILE + HT, ((sp / ww.w) | 0) * TILE + FT, { age: rng.int(17, 38) })); }
+    }
+    const k = this.foundKingdom(race, spot.x, spot.y, pop, founders);
     this.colonyKid = k.id;
     if (faction) { k.name = faction.name; k.color = faction.color; faction.local = true; ws.localFid = faction.id; if (faction.stock) k.stock = faction.stock; }
     else {
@@ -547,6 +552,8 @@ export class Game {
   // ---------- diário ----------
   daily() {
     const g = this;
+    // alguém pede para se juntar à colônia
+    if (this.ws && this.colonyKid && this.day > 2 && this.day - (this.lastJoinReq || 0) >= 3 && rng.chance(0.2)) { this.lastJoinReq = this.day; this.emit('joinreq'); }
     // o Escolhido inspira quem está por perto
     const ch = this.chosen();
     if (ch) for (const o of this.queryUnits(ch.x, ch.y, TILE * 8)) if (o !== ch && o.isPerson && !o.dead && o.kingdom === ch.kingdom && o.race !== 'zombie') o.addThought('inspirado', `Inspirado(a) por ${ch.name}, o(a) Escolhido(a)`, 8, 1, this);
@@ -886,7 +893,7 @@ export class Game {
       this.log(`O(a) herói(na) ${hero.fullName} chegou para servir ${k.name}`, 'good', p, hero.id);
     } else {
       const i = w.findNear(town.x, town.y, town.r + 8, j => w.obj[j] === O.ROCK);
-      if (i >= 0) { w.setObj(i % w.w, (i / w.w) | 0, O.GOLD, 0, 3); this.log(`Mineiros de ${k.name} descobriram um veio de ouro`, 'good', { x: (i % w.w) * TILE, y: ((i / w.w) | 0) * TILE }); }
+      if (i >= 0) { const oo = rng.pick([O.GOLD, O.GOLD, O.SILVER, O.GEMS, O.MITHRIL, O.ARCANE]); w.setObj(i % w.w, (i / w.w) | 0, oo, 0, ORES[oo].hp); this.log(`Mineiros de ${k.name} descobriram: ${ORES[oo].name.toLowerCase()}!`, 'good', { x: (i % w.w) * TILE, y: ((i / w.w) | 0) * TILE }); }
     }
   }
 }

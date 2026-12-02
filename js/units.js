@@ -1,5 +1,5 @@
 // Unidades: pessoas e animais, necessidades, IA de trabalho, combate e vida social.
-import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree, isWater, BUILDINGS } from './config.js';
+import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree, isWater, BUILDINGS, ORES, RES_NAMES } from './config.js';
 import { rng, makeName, makeSurname, clamp } from './util.js';
 import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
@@ -896,11 +896,11 @@ export const JOBS = {
         const x = j.tile % w.w, y = (j.tile / w.w) | 0;
         let res = 'wood', amt = 0;
         if (j.kind === 'wood') { amt = 8 + rng.int(0, 4); w.setObj(x, y, O.STUMP, 0); }
-        else { res = j.obj === O.IRON ? 'iron' : j.obj === O.GOLD ? 'gold' : 'stone'; amt = res === 'stone' ? 9 : res === 'iron' ? 5 : 2; w.setObj(x, y, O.NONE); g.world.regionsDirty = true; }
+        else { const od = ORES[j.obj]; res = od ? od.res : 'stone'; amt = od ? od.amt + (rng.chance(0.3) ? 1 : 0) : 9; w.setObj(x, y, O.NONE); g.world.regionsDirty = true; if (od && (od.glow || od.gem)) { const k = g.kingdoms.get(u.kingdom); if (k && k.id === g.colonyKid) g.log(`${u.fullName} extraiu ${RES_NAMES[res].toLowerCase()}!`, 'good', { x: u.x, y: u.y }, u.id); } }
         u.carry = { res, amt };
         g.claims.delete(j.tile);
         u.tool = null;
-        u.job = null; u.setJob({ type: 'haul' }, 'Levando ' + res);
+        u.job = null; u.setJob({ type: 'haul' }, 'Levando ' + (RES_NAMES[res] || res).toLowerCase());
         return false;
       }
     }

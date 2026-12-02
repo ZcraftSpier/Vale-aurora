@@ -1,6 +1,6 @@
 // Arte procedural em pixel art na mesma densidade dos personagens (tile = 32 px):
 // terreno, objetos, construções, animais e efeitos.
-import { T, O, TILE, BUILDINGS } from './config.js';
+import { T, O, TILE, BUILDINGS, ORES } from './config.js';
 import { RNG, hexToRgb, shade, Noise } from './util.js';
 
 export function canvas(w, h) {
@@ -244,12 +244,28 @@ export class ObjArt {
           for (let k = 0; k < Math.min(5, val + 1); k++) { const [x, y] = berries[k]; px(x, y, '#8a1022', 3, 3); px(x, y, '#d8233c', 2, 2); px(x, y, '#ff8a9a'); }
         }
       });
-      case O.ROCK: case O.IRON: case O.GOLD: return painter(32, 28, (px) => {
-        const g = ['#4f5258', '#6c7077', '#8d9198', '#b4b8be'];
+      case O.ARCANE: return painter(32, 32, (px) => {
+        const [d, m, l] = ORES[o].c;
+        blob(px, 16, 26, 10, 4, ['#4f5258', '#6c7077', '#8d9198', '#b4b8be'], 7 + v, '#2e3034', 0.35);
+        const shard = (x, y, h, w2) => { for (let k = 0; k < h; k++) { const ww = Math.max(1, Math.round(w2 * (k < 3 ? (k + 1) / 3 : 1))); px(x - (ww >> 1), y - h + k, k < 2 ? l : m, ww, 1); px(x - (ww >> 1), y - h + k, d); } px(x, y - h + 2, '#ffffff'); };
+        shard(16, 27, 20, 5); shard(10, 27, 12, 4); shard(22, 26, 14, 4); shard(6, 28, 6, 3); shard(26, 28, 7, 3);
+      });
+      case O.ROCK: case O.IRON: case O.GOLD: case O.COPPER: case O.TIN: case O.COAL: case O.SILVER: case O.GEMS: case O.MITHRIL: case O.ADAMANT: return painter(32, 28, (px) => {
+        const g = o === O.COAL ? ['#3a3c40', '#4f5258', '#6c7077', '#8d9198'] : ['#4f5258', '#6c7077', '#8d9198', '#b4b8be'];
         blob(px, 16, 16, 12 + (v & 1) * 2, 10, g, 11 + v * 5, '#2e3034', 0.35);
         if (v > 1) blob(px, 7, 21, 6, 4, g, 19 + v, '#2e3034');
         if (o === O.IRON) for (const [x, y] of [[11, 13], [18, 17], [14, 20], [21, 11], [9, 18]]) { px(x, y, '#7a3c1c', 3, 2); px(x, y, '#c9733a', 2, 1); }
         if (o === O.GOLD) for (const [x, y] of [[11, 13], [18, 17], [14, 20], [21, 11], [8, 19]]) { px(x, y, '#b07a18', 3, 2); px(x, y, '#ffd23f', 2, 1); px(x + 1, y - 1, '#fff6c0'); }
+        if (o !== O.ROCK && o !== O.IRON && o !== O.GOLD) {
+          const [d, m, l] = ORES[o].c;
+          const spots = [[11, 13], [18, 17], [14, 20], [21, 11], [8, 19], [16, 9], [23, 19]];
+          const gemC = ['#e0306a', '#3a7ae0', '#3ac06a', '#a04ae0', '#f0c030'];
+          spots.forEach(([x, y], k) => {
+            if (o === O.GEMS) { const c = gemC[k % 5]; px(x, y, '#2a1020', 3, 3); px(x, y, c, 2, 2); px(x, y, '#ffffff'); return; }
+            if (o === O.COAL) { px(x, y, d, 4, 3); px(x + 1, y, m, 2, 1); return; }
+            px(x, y, d, 3, 2); px(x, y, m, 2, 1); if (k % 2 === 0 || ORES[o].glow) px(x + 1, y - 1, l);
+          });
+        }
       });
       case O.CROP: return painter(32, 34, (px) => {
         const st = val < 25 ? 0 : val < 55 ? 1 : val < 90 ? 2 : 3;

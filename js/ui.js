@@ -42,7 +42,7 @@ export class UI {
       if (b.dataset.view === 'chronicle') { this.closeDrawer(); this.toggleView('chronicle'); }
       if (b.dataset.view === 'globe') { this.app.setMode(this.app.mode === 'globe' ? 'local' : 'globe'); }
     }));
-    $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') this.closeModal(); });
+    $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !this.modalLocked) this.closeModal(); });
     document.addEventListener('pointerdown', e => { if (this.ttRef && !e.target.closest('[data-item]') && !e.target.closest('#tooltip')) this.hideTooltip(); });
     const mm = $('#minimap');
     const mmMove = e => {
@@ -240,6 +240,7 @@ export class UI {
           <div><span>${ico('skull')}</span><b>${u.kills || 0}</b><small>Abates</small></div>
         </div>
         ${u.race !== 'zombie' ? `<div class="bars">${this.bar('Fome', u.food, '#e0a040')}${this.bar('Energia', u.rest, '#6aa8ff')}${this.bar('Humor', mood, mood > 50 ? '#6cc25a' : mood > 25 ? '#f2c14e' : '#e05a4a', mood)}</div><div class="muted">Humor: ${moodTxt}</div>` : ''}
+        ${u.backstory ? `<div class="backstory">${ico('scroll')} ${esc(u.backstory)}</div>` : ''}
         ${u.chosen ? `<h4>Bênçãos do Escolhido</h4><div class="chips chosen-perks">${['Dano ×2,4', 'Dano recebido −60%', `+${90 + lvl * 6} de vida`, 'Cura 6× mais rápido', 'Não morre de velhice', 'Imune a doenças', 'Fome e fogo quase não ferem', 'Proteção divina contra a morte' + (this.g.tick - (u.wardT ?? -1e9) > DAY_TICKS * 2 ? ' (pronta)' : ' (recarregando)'), 'XP em dobro', '+30% de velocidade', 'Nunca foge', 'Inspira aliados próximos'].map(t => `<span class="chip">${t}</span>`).join('')}</div>` : ''}
         ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
         ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}`;
@@ -332,7 +333,7 @@ export class UI {
       ${b.type === 'smithy' && k ? this.armoryHtml(k) : ''}`];
   }
   stockHtml(k) {
-    return `<div class="stock">${['food', 'wood', 'stone', 'iron', 'gold'].map(r => `<div title="${RES_NAMES[r]}">${ico(RES_ICON[r])}<b>${Math.floor(k.stock[r] || 0)}</b></div>`).join('')}</div>`;
+    return `<div class="stock">${['food', 'wood', 'stone', 'iron', 'gold', 'copper', 'tin', 'coal', 'silver', 'gems', 'mithril', 'adamant', 'arcane'].filter(r => ['food', 'wood', 'stone', 'iron', 'gold'].includes(r) || (k.stock[r] || 0) >= 1).map(r => `<div title="${RES_NAMES[r]}">${ico(RES_ICON[r])}<b>${Math.floor(k.stock[r] || 0)}</b></div>`).join('')}</div>`;
   }
   armoryHtml(k) {
     const smith = this.g.unitById(k.smith);
@@ -477,8 +478,19 @@ export class UI {
   }
 
   // ---------- menu ----------
-  openModal(html) { $('#modal-card').innerHTML = html; $('#modal').classList.remove('hidden'); }
-  closeModal() { $('#modal').classList.add('hidden'); }
+  openModal(html) { this.modalLocked = false; $('#modal-card').innerHTML = html; $('#modal').classList.remove('hidden'); }
+  closeModal() { this.modalLocked = false; $('#modal').classList.add('hidden'); }
+  // carta de história: texto, retratos 3D dos envolvidos e botões de escolha
+  openStory({ title, kicker = '', html, units = [], buttons = [], locked = false }) {
+    const card = u => `<div class="st-unit"><canvas width="64" height="64" data-su="${u.id}"></canvas><b>${esc(u.name)}</b><small>${esc(RACE_SING[u.race] || u.race)} • ${Math.floor(u.age)} anos</small>${(u.traits || []).length ? `<em>${u.traits.slice(0, 2).map(t => esc(TRAITS[t]?.name || t)).join(', ')}</em>` : ''}</div>`;
+    this.openModal(`<div class="story">${kicker ? `<div class="st-kicker">${esc(kicker)}</div>` : ''}<h2>${esc(title)}</h2>
+      ${units.length ? `<div class="st-units">${units.map(card).join('')}</div>` : ''}
+      <p class="st-text">${html}</p>
+      <div class="st-btns">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-sb="${i}">${esc(b.label)}</button>`).join('')}</div></div>`);
+    this.modalLocked = locked;
+    for (const u of units) { const cv = $('#modal-card').querySelector(`[data-su="${u.id}"]`); if (cv) chars3d.portrait(cv, specFor(u, this.g.kingdoms.get(u.kingdom)?.color), { px: 64 }); }
+    $('#modal-card').querySelectorAll('[data-sb]').forEach(el => el.addEventListener('click', () => { const b = buttons[+el.dataset.sb]; this.closeModal(); b.fn && b.fn(); }));
+  }
   openMenu() {
     const a = this.app;
     this.openModal(`<h2>Menu</h2>

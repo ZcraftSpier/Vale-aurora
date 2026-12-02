@@ -1,6 +1,6 @@
 // Ícones em pixel art (sem emojis). Desenhados em 16x16 e ampliados sem suavização.
 import { painter, ObjArt, BuildingArt, TileArt, AnimalArt, makeFlames, makeCrown, canvas } from './art.js';
-import { O, T, TILE } from './config.js';
+import { O, T, TILE, ORES } from './config.js';
 import { chars3d, specFor } from './chars3d.js';
 import { MATERIALS, RARITY, gemColor } from './items.js';
 
@@ -265,6 +265,14 @@ export function icon(name) {
   else if (k === 'crown') c = fit(makeCrown(), 16, 2);
   else if (k === 'tree') c = fit(objArt.get(O.OAK, 255, 0, 1), 24, 0);
   else if (k === 'ore') c = fit(objArt.get(O.GOLD, 0, 0, 1), 24, 1);
+  else if (k.startsWith('ore:')) {
+    const od = Object.values(ORES).find(v => v.res === k.slice(4)) || ORES[O.IRON];
+    const [d, m, l] = od.c;
+    const pal = { o: '#1a1410', d, m, l, w: '#ffffff' };
+    c = od.crystal ? ascii(['................', '.......oo.......', '......olmo......', '......olmo..oo..', '..oo..olmo.olmo.', '.olmo.olmo.olmo.', '.olmo.olmo.olmo.', '.olmooolmoooldo.', '.oldmoldmooldmo.', '..oddddddddddo..', '...oooooooooo...', '................', '................', '................', '................', '................'], pal)
+      : od.gem ? ascii(['................', '................', '.....oooooo.....', '....owllmmmo....', '...owlmmmmmdo...', '...ollmmmmddo...', '....omdmmddo....', '.....omddmo.....', '......omdo......', '.......oo.......', '................', '................', '................', '................', '................', '................'], { ...pal, m: '#e0306a', l: '#ff8ab0', d: '#8a1038' })
+      : ascii(['................', '................', '................', '.....oooooo.....', '...oowllmmmoo...', '..olllmmmmmmdo..', '.olwlmmmmdmmddo.', '.ommmmmmmmmdddo.', '.odmmmdmmmdddo..', '..odddddddddo...', '...ooooooooo....', '................', '................', '................', '................', '................'], pal);
+  }
   else if (k === 'house') c = fit(bldArt.get('house', 'human', '#c0392b', 3, 0), 24, 0);
   else if (k.startsWith('tile:')) {
     const t = T[k.slice(5)];

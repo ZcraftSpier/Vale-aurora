@@ -377,7 +377,7 @@ export class Renderer {
     if (u.isPerson) {
       const s = z * (u.isChild ? 0.62 + u.age / 14 * 0.3 : 1);
       if (u.carry && !u.dead && z > 1.3) {
-        const col = { wood: '#8a5a30', stone: '#9a9ea5', iron: '#b5602d', gold: '#ffd23f', food: '#c8233c' }[u.carry.res] || '#fff';
+        const col = { wood: '#8a5a30', stone: '#9a9ea5', iron: '#b5602d', gold: '#ffd23f', food: '#c8233c', copper: '#e0884a', tin: '#b8c0c8', coal: '#2e2e34', silver: '#dde4ec', gems: '#e0306a', mithril: '#7fe0ff', adamant: '#d0284a', arcane: '#8a7aff' }[u.carry.res] || '#fff';
         ctx.fillStyle = '#222'; ctx.fillRect(sx - 3 * z, sy - 41 * s, 6 * z, 4 * z);
         ctx.fillStyle = col; ctx.fillRect(sx - 2.5 * z, sy - 40.5 * s, 5 * z, 3 * z);
       }

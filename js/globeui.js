@@ -1,3 +1,4 @@
+import { SCENARIOS } from './stories.js';
 // Visão do planeta: globo girável com facções, viajantes, guerras e ações sobre outras civilizações.
 import { GlobeView, BIOMES } from './planet.js';
 import { icon, ico } from './icons.js';
@@ -172,6 +173,7 @@ export class GlobeUI {
       title = 'Fundar civilização';
       if (P.habitable(i) && !f) {
         html += `<h4>Raça</h4><div class="filters">${['human', 'elf', 'orc'].map(r => `<button data-race="${r}" class="${this.choose.race === r ? 'on' : ''}">${ico('person:' + r)} ${RACE_NAME[r]}</button>`).join('')}</div>`;
+        html += `<h4>Cenário</h4><div class="scen">${SCENARIOS.map(s => `<button data-scen="${s.id}" class="${(this.choose.scen || 'vila') === s.id ? 'on' : ''}"><i>${s.diff}</i><b>${s.name} • ${s.pop} colono${s.pop > 1 ? 's' : ''}</b><small>${s.blurb}</small></button>`).join('')}</div>`;
         btns.push(`<button class="btn primary" data-act="found">${ico('castle')} Fundar aqui</button>`);
       } else html += `<div class="muted" style="margin-top:8px">${f ? 'Já existe um povo aqui.' : 'Lugar inóspito demais para uma civilização.'}</div>`;
     } else if (f) {
@@ -220,10 +222,11 @@ export class GlobeUI {
   bindPanel(body, i, f) {
     const app = this.app, ws = this.ws, g = app.game;
     body.querySelectorAll('[data-race]').forEach(b => b.addEventListener('click', () => { this.choose.race = b.dataset.race; app.ui.render(true); }));
+    body.querySelectorAll('[data-scen]').forEach(b => b.addEventListener('click', () => { this.choose.scen = b.dataset.scen; app.ui.render(true); }));
     body.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.act;
       const k = g && g.kingdoms.get(g.colonyKid);
-      if (a === 'found') { app.foundColony(i, this.choose.race); return; }
+      if (a === 'found') { app.foundColony(i, this.choose.race, this.choose.scen || 'vila'); return; }
       if (a === 'local') { app.setMode('local'); return; }
       if (a === 'observe') { app.observe(f); return; }
       if (a === 'trade' && k) {

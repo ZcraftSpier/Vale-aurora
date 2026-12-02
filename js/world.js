@@ -1,5 +1,5 @@
 // Mundo: grade de tiles, objetos, geração procedural e regiões conectadas.
-import { T, O, TILE_COST, CHUNK, OBJ_BLOCKS, OBJ_SLOW, isTree, isWater } from './config.js';
+import { T, O, TILE_COST, CHUNK, OBJ_BLOCKS, OBJ_SLOW, isTree, isWater, ORES, isOre } from './config.js';
 import { Noise, RNG, clamp } from './util.js';
 
 export class World {
@@ -151,17 +151,37 @@ export class World {
       switch (t) {
         case T.FOREST: if (p < 0.5) o = temp[i] < 0.42 ? O.PINE : (r.chance(0.8) ? O.OAK : O.PINE); else if (p < 0.53) o = O.BUSH; break;
         case T.GRASS: if (p < 0.035) o = O.OAK; else if (p < 0.07) o = O.FLOWER; else if (p < 0.085) o = O.BUSH; else if (p < 0.088) o = O.ROCK; break;
-        case T.DRY: if (p < 0.02) o = O.CACTUS; else if (p < 0.035) o = O.PALM; else if (p < 0.045) o = O.ROCK; break;
+        case T.DRY: if (p < 0.02) o = O.CACTUS; else if (p < 0.035) o = O.PALM; else if (p < 0.045) o = O.ROCK; else if (p < 0.05) o = O.COPPER; else if (p < 0.053) o = O.TIN; break;
         case T.SAND: if (p < 0.02 && temp[i] > 0.5) o = O.PALM; break;
-        case T.SNOW: if (p < 0.16) o = O.PINE; else if (p < 0.18) o = O.ROCK; break;
-        case T.HILL: if (p < 0.13) o = O.ROCK; else if (p < 0.17) o = O.IRON; else if (p < 0.178) o = O.GOLD; else if (p < 0.2) o = O.PINE; break;
+        case T.SNOW: if (p < 0.16) o = O.PINE; else if (p < 0.18) o = O.ROCK; else if (p < 0.186) o = O.SILVER; else if (p < 0.189) o = O.GEMS; break;
+        case T.HILL: if (p < 0.11) o = O.ROCK; else if (p < 0.145) o = O.IRON; else if (p < 0.17) o = O.COPPER; else if (p < 0.185) o = O.TIN; else if (p < 0.205) o = O.COAL; else if (p < 0.212) o = O.GOLD; else if (p < 0.217) o = O.SILVER; else if (p < 0.22) o = O.GEMS; else if (p < 0.24) o = O.PINE; break;
         case T.SWAMP: if (p < 0.12) o = O.OAK; else if (p < 0.15) o = O.BUSH; break;
       }
       if (o) {
         this.obj[i] = o;
         this.oval[i] = o === O.BUSH ? 3 : (isTree(o) ? 255 : 0);
-        this.ohp[i] = o === O.ROCK ? 6 : o === O.IRON ? 5 : o === O.GOLD ? 3 : isTree(o) ? 4 : 0;
+        this.ohp[i] = o === O.ROCK ? 6 : isOre(o) ? ORES[o].hp : isTree(o) ? 4 : 0;
       }
+    }
+    // veios raros: mitril e adamantina junto às montanhas, cristais arcanos em florestas e pântanos
+    const place = (o, n, pred) => {
+      for (let t = 0, k = 0; t < 4000 && k < n; t++) {
+        const i = (r.next() * N) | 0;
+        if (this.obj[i] || !pred(i)) continue;
+        this.obj[i] = o; this.oval[i] = 0; this.ohp[i] = ORES[o].hp; k++;
+        // pequenos aglomerados
+        for (const d of [1, -1, this.w, -this.w]) { const j = i + d; if (j >= 0 && j < N && !this.obj[j] && pred(j) && r.chance(0.35) && k < n) { this.obj[j] = o; this.ohp[j] = ORES[o].hp; k++; } }
+      }
+    };
+    const nearMountain = i => { const x = i % this.w; for (const d of [1, -1, this.w, -this.w, 2, -2]) { const j = i + d; if (j >= 0 && j < N && Math.abs((j % this.w) - x) <= 2 && this.tiles[j] === T.MOUNTAIN) return true; } return false; };
+    const scale = N / (120 * 90);
+    place(O.MITHRIL, Math.max(2, Math.round(4 * scale)), i => this.tiles[i] === T.HILL && nearMountain(i));
+    place(O.ADAMANT, Math.max(1, Math.round(2 * scale)), i => this.tiles[i] === T.HILL && nearMountain(i));
+    place(O.ARCANE, Math.max(2, Math.round(5 * scale)), i => this.tiles[i] === T.SWAMP || this.tiles[i] === T.FOREST || this.tiles[i] === T.SNOW);
+    // garante metais básicos para começar
+    for (const o of [O.IRON, O.COPPER, O.TIN, O.COAL]) {
+      let c = 0; for (let i = 0; i < N; i++) if (this.obj[i] === o) c++;
+      if (c < 6) place(o, 6 - c, i => this.tiles[i] === T.HILL || this.tiles[i] === T.GRASS || this.tiles[i] === T.DRY);
     }
   }
 
@@ -233,7 +253,7 @@ export class World {
       if (!(t === T.SAND || t === T.GRASS || t === T.FOREST || t === T.DRY || t === T.SNOW || t === T.ROAD || t === T.ASH || t === T.HILL || (t === T.FARM && (x < x0 || y < y0 || x >= x0 + w || y >= y0 + h)))) return false;
       if (this.bld[i] >= 0) return false;
       const o = this.obj[i];
-      if (o === O.ROCK || o === O.IRON || o === O.GOLD || o === O.GRAVE || o === O.CROP) {
+      if (o === O.ROCK || isOre(o) || o === O.GRAVE || o === O.CROP) {
         if (x >= x0 && y >= y0 && x < x0 + w && y < y0 + h) return false;
       }
     }
