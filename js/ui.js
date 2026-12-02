@@ -30,6 +30,7 @@ export class UI {
   bind() {
     document.querySelectorAll('#speeds button').forEach(b => b.addEventListener('click', () => this.setSpeed(+b.dataset.speed)));
     $('#btn-menu').addEventListener('click', () => this.openMenu());
+    $('#chosen-btn').addEventListener('click', () => this.goToChosen());
     $('#panel-close').addEventListener('click', () => this.closePanel());
     $('#power-cancel').addEventListener('click', () => this.selectPower(POWERS[0]));
     document.querySelectorAll('#toolbar button').forEach(b => b.addEventListener('click', () => {
@@ -168,6 +169,13 @@ export class UI {
     body.querySelectorAll('[data-tile]').forEach(el => el.addEventListener('click', () => this.app.showTile(+el.dataset.tile)));
     const fb = body.querySelector('#btn-follow');
     if (fb) fb.addEventListener('click', () => { this.follow = this.follow ? null : v.ref; this.render(); });
+    const cb = body.querySelector('#btn-chosen');
+    if (cb) cb.addEventListener('click', () => {
+      const u = v.ref, g = this.g;
+      if (u.chosen) g.unmakeChosen(u);
+      else { const prev = g.chosen(); if (prev && !confirm(`${prev.fullName} já é o(a) Escolhido(a). Passar a bênção para ${u.fullName}?`)) return; g.makeChosen(u); g.sfx.play('magic'); g.sfx.play('bell'); }
+      this._chosenKey = null; this.updateChosenBtn(); this.render(true);
+    });
   }
   animalPortrait(cv, u) {
     const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, cv.width, cv.height);
@@ -209,6 +217,7 @@ export class UI {
         <div class="frame-portrait"><canvas class="portrait" width="72" height="72"></canvas><span class="lvl-badge">${lvl}</span></div>
         <div style="min-width:0;flex:1">
           <div class="big">${u.role === 'king' ? ico('crown') + ' ' : ''}${esc(u.fullName)}</div>
+          ${u.chosen ? `<div class="chosen-tag"><i></i>${u.sex === 'f' ? 'A Escolhida' : 'O Escolhido'} dos deuses</div>` : ''}
           <div class="muted">${RACE_SING[u.race] || u.race} • ${u.sex === 'm' ? 'Homem' : 'Mulher'} • ${Math.floor(u.age)} anos • ${prof}</div>
           <div style="margin-top:4px">${this.kchip(k)}</div>
           <div class="xpbar" title="Experiência"><b style="width:${xpPct}%"></b><span>Nível ${lvl} • ${Math.floor(u.xp || 0)}/${need} XP</span></div>
@@ -225,12 +234,13 @@ export class UI {
       body = `
         <div class="muted" style="margin:8px 0">${ico('scroll')} ${esc(status)}${u.pregnant ? ' • ' + ico('baby') + ' Grávida' : ''}${u.disease > 0 ? ' • ' + ico('plague') + ' Doente' : ''}</div>
         <div class="attrs">
-          <div><span>${ico('swords')}</span><b>${(3.5 + st.atk * 0.9).toFixed(1)}</b><small>Ataque</small></div>
+          <div><span>${ico('swords')}</span><b>${((3.5 + st.atk * 0.9) * (u.chosen ? 2.4 : 1)).toFixed(1)}</b><small>Ataque</small></div>
           <div><span>${ico('shield')}</span><b>${st.def.toFixed(1)}</b><small>Defesa</small></div>
           <div><span>${ico('heart')}</span><b>${u.maxHp}</b><small>Vida máx.</small></div>
           <div><span>${ico('skull')}</span><b>${u.kills || 0}</b><small>Abates</small></div>
         </div>
         ${u.race !== 'zombie' ? `<div class="bars">${this.bar('Fome', u.food, '#e0a040')}${this.bar('Energia', u.rest, '#6aa8ff')}${this.bar('Humor', mood, mood > 50 ? '#6cc25a' : mood > 25 ? '#f2c14e' : '#e05a4a', mood)}</div><div class="muted">Humor: ${moodTxt}</div>` : ''}
+        ${u.chosen ? `<h4>Bênçãos do Escolhido</h4><div class="chips chosen-perks">${['Dano ×2,4', 'Dano recebido −60%', `+${90 + lvl * 6} de vida`, 'Cura 6× mais rápido', 'Não morre de velhice', 'Imune a doenças', 'Fome e fogo quase não ferem', 'Proteção divina contra a morte' + (this.g.tick - (u.wardT ?? -1e9) > DAY_TICKS * 2 ? ' (pronta)' : ' (recarregando)'), 'XP em dobro', '+30% de velocidade', 'Nunca foge', 'Inspira aliados próximos'].map(t => `<span class="chip">${t}</span>`).join('')}</div>` : ''}
         ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
         ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}`;
     } else if (tab === 'equip') {
@@ -262,7 +272,8 @@ export class UI {
         ${relHtml ? `<h4>Relações</h4><div class="list">${relHtml}</div>` : '<div class="muted" style="margin-top:10px">Ainda sem laços.</div>'}
         ${u.log.length ? `<h4>História</h4><div class="list">${u.log.slice(0, 14).map(l => `<div class="li"><span>${esc(l)}</span></div>`).join('')}</div>` : ''}`;
     }
-    return [u.fullName, head + body + `<div class="btns"><button class="btn" id="btn-follow">${this.follow === u ? 'Parar de seguir' : 'Seguir com a câmera'}</button></div>`];
+    const canChoose = !u.dead && u.race !== 'zombie' && !u.isChild;
+    return [u.fullName, head + body + `<div class="btns"><button class="btn" id="btn-follow">${this.follow === u ? 'Parar de seguir' : 'Seguir com a câmera'}</button>${canChoose ? `<button class="btn ${u.chosen ? '' : 'gold'}" id="btn-chosen">${u.chosen ? 'Retirar a bênção' : '✦ Tornar o Escolhido'}</button>` : ''}</div>`];
   }
   seg(label, v, color, txt) { return `<div class="seg-bar"><span>${label}</span><div class="bar hpseg"><b style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></b></div><em>${txt}</em></div>`; }
 
@@ -413,11 +424,39 @@ export class UI {
     const key = icon + g.weather.type;
     if (this._todKey !== key) { this._todKey = key; $('#tod-icon').innerHTML = ico(icon) + (WEATHER_ICON[g.weather.type] ? ico(WEATHER_ICON[g.weather.type]) : ''); }
     $('#date').textContent = g.dateStr();
+    this.updateChosenBtn();
     const pop = g.units.filter(u => !u.dead && u.isPerson && u.race !== 'zombie' && u.faction !== 'bandit').length;
     const ws = g.ws;
     const ks = ws ? [...ws.factions.values()].filter(f => !f.dead && f.kind === 'kingdom').length : [...g.kingdoms.values()].filter(k => !k.dead).length;
     const wars = ws && ws.local ? ws.local.wars.length : 0;
     $('#substats').innerHTML = `${ico('people')} ${pop} &nbsp;${ico('castle')} ${ks}${wars ? ` &nbsp;${ico('swords')} ${wars}` : ''} &nbsp;${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+  }
+
+  // botão do Escolhido: mostra quem é e leva a câmera até ele
+  findChosen() {
+    const g = this.g; if (!g.world) return null;
+    const u = g.chosen(); if (u) return { u };
+    const ws = g.ws;
+    if (ws) { for (const t of ws.travelers) for (const d of t.units || []) if (d.chosen) return { away: d }; for (const gr of ws.groups) for (const d of gr.left || []) if (d.chosen) return { away: d }; }
+    return null;
+  }
+  updateChosenBtn() {
+    const btn = $('#chosen-btn'); if (!btn) return;
+    const f = this.app.mode === 'local' ? this.findChosen() : null;
+    btn.classList.toggle('hidden', !f); document.body.classList.toggle('has-chosen', !!f);
+    if (!f) { this._chosenKey = null; return; }
+    const u = f.u || f.away;
+    const key = u.id + ':' + !!f.away + ':' + JSON.stringify(u.equip ? Object.values(u.equip).map(i => i.id) : []);
+    $('#chosen-name').textContent = u.name;
+    $('#chosen-sub').textContent = f.away ? 'Em viagem' : `Nv ${u.level || 1} • ${Math.ceil(u.hp)}/${u.maxHp}`;
+    btn.classList.toggle('away', !!f.away);
+    if (this._chosenKey !== key) { this._chosenKey = key; if (f.u) chars3d.portrait($('#chosen-cv'), specFor(f.u, this.g.kingdoms.get(f.u.kingdom)?.color), { px: 40 }); }
+  }
+  goToChosen() {
+    const f = this.findChosen();
+    if (!f) return;
+    if (f.away) { this.toast(`${f.away.name} ${f.away.surname || ''} está viajando pelo mundo`, 'info'); return; }
+    this.unitTab = 'ficha'; this.selectUnit(f.u, true); this.follow = f.u;
   }
 
   onLog(e) {

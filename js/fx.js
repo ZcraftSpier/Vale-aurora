@@ -39,6 +39,11 @@ export class FX {
   dust(x, y, n = 6) { for (let k = 0; k < n; k++) this.add({ x: x + rng.range(-8, 8), y: y - 2, vx: rng.range(-0.8, 0.8), vy: -rng.range(0.1, 0.5), g: 0, life: 28, max: 28, c: '#c8b898', s: 3, smoke: true }); }
   dmgNum(x, y, dmg, crit) { this.add({ num: true, x: x + rng.range(-6, 6), y, vx: rng.range(-0.3, 0.3), vy: -1.6, g: 0.06, life: 46, max: 46, text: String(Math.max(1, Math.round(dmg))), crit }); }
   dmgText(x, y, text, c) { this.add({ num: true, x, y, vx: 0, vy: -1.1, g: 0.04, life: 40, max: 40, text, label: true, c }); }
+  chosenBurst(u) {
+    this.booms.push({ x: u.x, y: u.y - 14, r: 1.6, life: 26, max: 26, holy: true });
+    for (let k = 0; k < 40; k++) { const a = rng.next() * 6.28, s = rng.range(0.6, 2.6); this.add({ x: u.x, y: u.y - 16, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.8, g: 0.02, life: 50, max: 50, c: rng.pick(['#ffe14a', '#fff6c0', '#ffffff', '#ffb233']), s: rng.range(1.5, 3), glow: true }); }
+    for (let k = 0; k < 12; k++) this.add({ x: u.x + rng.range(-3, 3), y: u.y - rng.range(0, 60), vx: 0, vy: -rng.range(1.5, 3), g: 0, life: 40, max: 40, c: '#fffbe0', s: 2, glow: true });
+  }
   heal(x, y) { for (let k = 0; k < 8; k++) this.add({ x: x + rng.range(-8, 8), y: y - rng.range(0, 20), vx: 0, vy: -0.5, g: 0, life: 40, max: 40, c: rng.pick(['#fff6b0', '#9ef7a8', '#ffffff']), s: 1.5, glow: true }); }
   update() {
     for (const p of this.p) {

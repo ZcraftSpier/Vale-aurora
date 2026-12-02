@@ -215,7 +215,7 @@ export function refreshMaxHp(u) {
   if (!u.isPerson) return;
   const st = stats(u);
   const old = u.maxHp;
-  u.maxHp = Math.round((u.baseHp || 40) + (u.level - 1) * 4 + st.hp);
+  u.maxHp = Math.round((u.baseHp || 40) + (u.level - 1) * 4 + st.hp + (u.chosen ? 90 + u.level * 6 : 0));
   if (old) u.hp = Math.min(u.maxHp, u.hp + Math.max(0, u.maxHp - old));
 }
 export function syncGear(u) {
@@ -237,6 +237,7 @@ export function unequip(u, slot) { const it = u.equip?.[slot]; if (it) { delete 
 export function addXp(u, amt, g) {
   if (!u.isPerson || u.race === 'zombie') return 0;
   ensureRpg(u);
+  if (u.chosen) amt *= 2;
   u.xp += amt;
   let ups = 0;
   while (u.xp >= xpNext(u.level) && u.level < 40) {

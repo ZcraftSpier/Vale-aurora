@@ -118,6 +118,8 @@ export class Input {
   tap(sx, sy) {
     if (this.globe) { this.app.globeUI.tap(sx, sy); return; }
     const g = this.app.game, ui = this.ui;
+    const cp = this.r.chosenPtr;
+    if (cp && Math.hypot(cp.x - sx, cp.y - sy) < 30) { ui.goToChosen(); return; }
     const w = this.r.screenToWorld(sx, sy);
     const p = ui.power;
     if (p.id !== 'inspect') {

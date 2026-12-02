@@ -529,15 +529,33 @@ export class Game {
     if (rng.chance(natural ? 0.5 : 0.9)) this.ignite(x, y, 200);
   }
 
+  // ---------- o Escolhido ----------
+  chosen() { return this.units.find(u => u.chosen && !u.dead) || null; }
+  makeChosen(u) {
+    for (const o of this.units) if (o.chosen && o !== u) { o.chosen = false; refreshMaxHp(o); o.hp = Math.min(o.hp, o.maxHp); o.note(this, 'Perdeu a bênção dos deuses'); }
+    u.chosen = true; u.chosenDate = this.dateShort(); u.wardT = -1e9;
+    u.disease = 0; u.food = Math.max(u.food, 80); u.rest = Math.max(u.rest, 80);
+    refreshMaxHp(u); u.hp = u.maxHp;
+    if (u.age > u.lifespan - 5) u.lifespan = u.age + 5; // não morre de velhice de qualquer forma
+    u.addThought('escolhido', 'Foi tocado(a) pelos deuses', 25, 6, this);
+    u.note(this, 'Foi escolhido(a) pelos deuses');
+    this.fx.chosenBurst(u);
+    this.log(`Os deuses escolheram ${u.fullName}! Uma luz dourada desce dos céus.`, 'good', { x: u.x, y: u.y }, u.id);
+  }
+  unmakeChosen(u) { u.chosen = false; refreshMaxHp(u); u.hp = Math.min(u.hp, u.maxHp); u.note(this, 'Perdeu a bênção dos deuses'); this.log(`${u.fullName} deixou de ser o(a) Escolhido(a)`, 'info', { x: u.x, y: u.y }, u.id); }
+
   // ---------- diário ----------
   daily() {
     const g = this;
+    // o Escolhido inspira quem está por perto
+    const ch = this.chosen();
+    if (ch) for (const o of this.queryUnits(ch.x, ch.y, TILE * 8)) if (o !== ch && o.isPerson && !o.dead && o.kingdom === ch.kingdom && o.race !== 'zombie') o.addThought('inspirado', `Inspirado(a) por ${ch.name}, o(a) Escolhido(a)`, 8, 1, this);
     for (const u of this.units) {
       if (u.dead) continue;
       u.age += 1 / YEAR_DAYS;
       u.thoughts = u.thoughts.filter(t => t.until > g.tick);
       if (u.isPerson && u.race !== 'zombie') {
-        if (u.age > u.lifespan && rng.chance(0.35)) { u.die(g, 'velhice', null); continue; }
+        if (u.age > u.lifespan && !u.chosen && rng.chance(0.35)) { u.die(g, 'velhice', null); continue; }
         if (Math.floor(u.age) === 14 && u.age - 1 / YEAR_DAYS < 14) { u.role = 'worker'; u.note(g, 'Tornou-se adulto(a)'); }
         // gravidez
         if (u.pregnant && g.tick >= u.pregnant) this.birth(u);

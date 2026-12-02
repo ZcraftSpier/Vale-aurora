@@ -229,6 +229,7 @@ export class Renderer {
         ctx.fillStyle = u.isPerson ? (kcol.get(u.kingdom) || (u.race === 'zombie' ? '#6a8a5a' : u.faction === 'bandit' ? '#222' : '#ddd')) : u.species === 'dragon' ? '#c0392b' : '#8a6a4a';
         const s = Math.max(3, 6 * z);
         ctx.fillRect(sx - s / 2, sy - s, s, s);
+        if (u.chosen && !u.dead) { const pr = 6 + Math.sin(this.time / 200) * 2; ctx.fillStyle = '#ffe14a'; ctx.fillRect(sx - s / 2 - 1, sy - s - 1, s + 2, s + 2); ctx.strokeStyle = '#ffe14a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy - s / 2, s + pr, 0, Math.PI * 2); ctx.stroke(); }
         continue;
       }
       if (u.isPerson) { this.drawUnit(ctx, u, sx, sy, z, kcol, 'base'); persons.push(u); }
@@ -275,6 +276,7 @@ export class Renderer {
     }
     this.drawWeather(ctx, W, H, dt);
     this.drawNight(ctx, W, H, z, offX, offY, vis, fires);
+    this.drawChosenPointer(ctx, W, H, S);
     if (this.flash > 0) { ctx.fillStyle = `rgba(255,255,240,${this.flash * 0.6})`; ctx.fillRect(0, 0, W, H); this.flash = Math.max(0, this.flash - dt / 250); }
   }
 
@@ -293,6 +295,71 @@ export class Renderer {
     }
   }
 
+  drawChosenAura(ctx, sx, sy, z) {
+    const t = this.time / 1000, p = 0.5 + Math.sin(t * 3) * 0.5;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    // coluna de luz
+    const col = ctx.createLinearGradient(0, sy - 70 * z, 0, sy);
+    col.addColorStop(0, 'rgba(255,225,74,0)'); col.addColorStop(1, `rgba(255,225,74,${0.26 + p * 0.12})`);
+    ctx.fillStyle = col; ctx.fillRect(sx - 7 * z, sy - 70 * z, 14 * z, 70 * z);
+    // aura no chão
+    const gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, 14 * z);
+    gr.addColorStop(0, `rgba(255,220,90,${0.6 + p * 0.25})`); gr.addColorStop(1, 'rgba(255,200,60,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(sx, sy, 14 * z, 6 * z, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = `rgba(255,225,74,${0.55 + p * 0.35})`; ctx.lineWidth = Math.max(1, z * 0.7);
+    const r = 9 + p * 2;
+    ctx.beginPath(); ctx.ellipse(sx, sy, r * z, r * 0.42 * z, 0, 0, Math.PI * 2); ctx.stroke();
+    // runas girando
+    ctx.fillStyle = '#ffe14a';
+    for (let k = 0; k < 6; k++) { const a = t * 1.4 + k * Math.PI / 3; ctx.fillRect(sx + Math.cos(a) * r * z - z * 0.6, sy + Math.sin(a) * r * 0.42 * z - z * 0.6, z * 1.2, z * 1.2); }
+  }
+  drawChosenMark(ctx, u, sx, sy, z) {
+    const t = this.time / 1000, bob = Math.sin(t * 2.5) * 1.5;
+    const s = Math.max(1, z * 0.9);
+    let cy = sy - 60 * z + bob * z, cx = sx;
+    const showLabel = z > 1.1 && u !== this.selected;
+    let label = '', tw = 0;
+    if (showLabel) {
+      ctx.font = `600 ${Math.round(4.5 * z)}px system-ui, sans-serif`; ctx.textAlign = 'center';
+      label = `${u.name} • ${u.sex === 'f' ? 'A Escolhida' : 'O Escolhido'}`;
+      tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(40,26,4,0.75)'; ctx.fillRect(sx - tw / 2 - 3 + 5 * s, cy - 3.5 * z, tw + 6, 7 * z);
+      ctx.strokeStyle = 'rgba(255,225,74,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(sx - tw / 2 - 3 + 5 * s, cy - 3.5 * z, tw + 6, 7 * z);
+      ctx.fillStyle = '#ffe14a'; ctx.fillText(label, sx + 5 * s, cy + 1.6 * z);
+      cx = sx - tw / 2 - 2 * s;
+    }
+    const sxx = sx; sx = cx;
+    // estrela de quatro pontas
+    ctx.fillStyle = '#5a3a08';
+    ctx.fillRect(sx - 1.5 * s, cy - 4.5 * s, 3 * s, 9 * s); ctx.fillRect(sx - 4.5 * s, cy - 1.5 * s, 9 * s, 3 * s);
+    ctx.fillStyle = '#ffe14a';
+    ctx.fillRect(sx - 0.5 * s, cy - 4 * s, s, 8 * s); ctx.fillRect(sx - 4 * s, cy - 0.5 * s, 8 * s, s); ctx.fillRect(sx - 1 * s, cy - 1 * s, 2 * s, 2 * s);
+    ctx.fillStyle = '#fff'; ctx.fillRect(sx - 0.5 * s, cy - 0.5 * s, s, s);
+    sx = sxx;
+  }
+  // seta na borda da tela apontando para o Escolhido quando ele está fora de vista
+  drawChosenPointer(ctx, W, H, S) {
+    const u = this.g.chosen && this.g.chosen();
+    if (!u) { this.chosenPtr = null; return; }
+    const [sx, sy] = S(u.x, u.y - 16);
+    const m = 34 * this.dpr;
+    if (sx > m && sy > m && sx < W - m && sy < H - m) { this.chosenPtr = null; return; }
+    const cx = W / 2, cy = H / 2, dx = sx - cx, dy = sy - cy;
+    const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-6), (H / 2 - m) / Math.abs(dy || 1e-6));
+    const px = cx + dx * k, py = cy + dy * k, a = Math.atan2(dy, dx), d = this.dpr;
+    this.chosenPtr = { x: px / d, y: py / d };
+    const p = 0.5 + Math.sin(this.time / 180) * 0.5;
+    ctx.save(); ctx.translate(px, py);
+    ctx.fillStyle = `rgba(255,225,74,${0.25 + p * 0.2})`; ctx.beginPath(); ctx.arc(0, 0, 18 * d, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(30,20,4,0.85)'; ctx.beginPath(); ctx.arc(0, 0, 13 * d, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffe14a'; ctx.lineWidth = 2 * d; ctx.stroke();
+    ctx.fillStyle = '#ffe14a';
+    ctx.fillRect(-1 * d, -7 * d, 2 * d, 14 * d); ctx.fillRect(-7 * d, -1 * d, 14 * d, 2 * d); ctx.fillRect(-2.5 * d, -2.5 * d, 5 * d, 5 * d);
+    ctx.rotate(a); ctx.beginPath(); ctx.moveTo(22 * d, 0); ctx.lineTo(15 * d, -6 * d); ctx.lineTo(15 * d, 6 * d); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
   drawUnit(ctx, u, sx, sy, z, kcol, mode = 'all') {
     const g = this.g;
     if (mode !== 'over' && u.dead && !u.isPerson) ctx.globalAlpha = Math.max(0.15, 1 - u.deadT / 500);
@@ -304,7 +371,9 @@ export class Renderer {
       ctx.beginPath(); ctx.ellipse(sx, sy + (u.fly ? 0 : -1 * z), sw * z, sw * 0.4 * z, 0, 0, Math.PI * 2); ctx.fill();
       if (kc && z > 0.9) { ctx.fillStyle = kc; ctx.globalAlpha = 0.75; ctx.fillRect(sx - 2 * z, sy - 0.5 * z, 4 * z, 1.2 * z); ctx.globalAlpha = 1; }
     }
+    if (u.chosen && !u.dead && mode !== 'over') this.drawChosenAura(ctx, sx, sy, z);
     if (mode === 'base') return;
+    if (u.chosen && !u.dead && u.isPerson) this.drawChosenMark(ctx, u, sx, sy, z);
     if (u.isPerson) {
       const s = z * (u.isChild ? 0.62 + u.age / 14 * 0.3 : 1);
       if (u.carry && !u.dead && z > 1.3) {
@@ -463,7 +532,7 @@ export class Renderer {
       light((b.door % w.w) * TILE + HT, ((b.door / w.w) | 0) * TILE, b.type === 'hall' || b.type === 'tavern' ? 120 : 75, 0.9);
     }
     for (const i of fires) light((i % w.w) * TILE + HT, ((i / w.w) | 0) * TILE + HT, 100, 1);
-    for (const u of vis) if (u.species === 'dragon') light(u.x, u.y - 20, 50, 0.6);
+    for (const u of vis) if (u.species === 'dragon') light(u.x, u.y - 20, 50, 0.6); else if (u.chosen && !u.dead) light(u.x, u.y - 16, 70, 0.9);
     for (const p of g.fx.p) if (p.glow) light(p.x, p.y, 20, 0.5);
     for (const b of g.fx.booms) light(b.x, b.y, b.r * TILE * 2, 1);
     ctx.imageSmoothingEnabled = true;
@@ -505,6 +574,8 @@ export class Renderer {
       ctx.fillStyle = u.species === 'dragon' ? '#ff2020' : u.race === 'zombie' ? '#80ff60' : '#000';
       ctx.fillRect((u.x / TILE | 0) - 1, (u.y / TILE | 0) - 1, 2, 2);
     }
+    const ch = g.chosen && g.chosen();
+    if (ch) { const x = ch.x / TILE | 0, y = ch.y / TILE | 0; ctx.fillStyle = '#3a2804'; ctx.fillRect(x - 3, y - 3, 7, 7); ctx.fillStyle = '#ffe14a'; ctx.fillRect(x - 2, y - 2, 5, 5); ctx.fillStyle = '#fff'; ctx.fillRect(x, y, 1, 1); }
     if (plain) return;
     // retângulo da câmera
     const c = this.cam, W = this.cv.width / c.z / TILE, H = this.cv.height / c.z / TILE;

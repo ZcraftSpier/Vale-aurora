@@ -167,6 +167,7 @@ export class Unit {
     if (run) s *= 1.65;
     if (this.hp < this.maxHp * 0.3) s *= 0.75;
     if (this.disease > 0) s *= 0.8;
+    if (this.chosen) s *= 1.3;
     if (!this.fly) { const c = g.world.moveCost(this.tileIndex(g.world)); s /= Math.max(0.75, Math.sqrt(c || 1)); }
     return s * this.speedMul;
   }
@@ -239,6 +240,7 @@ export class Unit {
       if (this.food <= 0) { this.food = 0; this.damage(g, 0.015, null, 'fome'); }
       if (this.rest < 0) this.rest = 0;
     }
+    if (this.disease > 0 && this.chosen) this.disease = 0;
     if (this.disease > 0) {
       this.disease--; this.damage(g, 0.012, null, 'doença');
       if (this.disease % 60 === 0) { // contágio
@@ -246,8 +248,9 @@ export class Unit {
       }
     }
     if (this.blessed > 0) this.blessed--;
+    if (this.chosen && g.tick % 7 === 0) g.fx.add({ x: this.x + rng.range(-7, 7), y: this.y - rng.range(0, 30), vx: 0, vy: -rng.range(0.2, 0.6), g: 0, life: 36, max: 36, c: rng.pick(['#ffe14a', '#fff6c0']), s: 1.3, glow: true });
     if (this.race === 'zombie' && g.tick % 10 === 0) this.damage(g, 0.12, null, 'decomposição');
-    if (this.hp < this.maxHp && this.food > 20 && g.tick - this.lastAttackT > 200) this.hp = Math.min(this.maxHp, this.hp + (sleeping ? 0.05 : 0.012));
+    if (this.hp < this.maxHp && this.food > 20 && g.tick - this.lastAttackT > 200) this.hp = Math.min(this.maxHp, this.hp + (sleeping ? 0.05 : 0.012) * (this.chosen ? 6 : 1));
     // fogo no tile
     const i = this.tileIndex(g.world);
     if (g.world.fire[i] && !this.fly) { this.damage(g, 0.6, null, 'fogo'); if (this.isPerson && this.job?.type !== 'flee') this.startFlee(g, this.x, this.y); }
@@ -407,11 +410,12 @@ export class Unit {
       if (this.has('agressivo')) dmg *= 1.15;
       if (this.isChild) dmg *= 0.3;
       if (this.blessed > 0) dmg *= 1.3;
+      if (this.chosen) dmg *= 2.4;
     } else dmg = ANIMAL_STATS[this.species].dmg;
     dmg *= 0.75 + rng.next() * 0.5;
     // crítico
     let crit = false, blocked = false, evaded = false;
-    if (this.isPerson && rng.chance(0.07 + (this.skills.combate || 0) * 0.006 + (this.has('agressivo') ? 0.05 : 0))) { crit = true; dmg *= 1.8; }
+    if (this.isPerson && rng.chance(0.07 + (this.skills.combate || 0) * 0.006 + (this.has('agressivo') ? 0.05 : 0) + (this.chosen ? 0.15 : 0))) { crit = true; dmg *= 1.8; }
     // defesa
     if (o.isPerson && !o.lock) {
       const block = o.equip?.shield ? 0.18 + o.equip.shield.def * 0.012 : o.gear?.shield ? 0.2 : 0;
@@ -420,6 +424,7 @@ export class Unit {
       else if (rng.chance(evade)) { o.setAnim('evade', 320); dmg = 0; evaded = true; }
     }
     if (o.isPerson) { const od = stats(o); dmg /= 1 + od.def * 0.05 + (o.level || 1) * 0.01; }
+    if (o.chosen) dmg *= 0.4;
     // efeitos
     const dx = o.x - this.x, dy = o.y - this.y, dd = Math.hypot(dx, dy) || 1;
     g.fx.slash(this.x, this.y - 16, Math.atan2(dy, dx), crit, this.pendingAnimName || 'slash');
@@ -437,13 +442,22 @@ export class Unit {
   }
   damage(g, amt, by, cause) {
     if (this.dead) return;
+    if (this.chosen && !by && cause !== 'divino') amt *= 0.2; // fome, fogo, doença quase não o afetam
     this.hp -= amt;
+    // proteção divina: o Escolhido escapa da morte (recarrega a cada 2 dias)
+    if (this.hp <= 0 && this.chosen && cause !== 'divino' && g.tick - (this.wardT ?? -1e9) > DAY_TICKS * 2) {
+      this.wardT = g.tick; this.hp = this.maxHp * 0.6;
+      g.fx.chosenBurst(this);
+      g.fx.floatText(this.x, this.y - 46, 'PROTEÇÃO DIVINA', '#ffe14a');
+      g.log(`Uma luz divina salvou ${this.fullName}, o(a) Escolhido(a), da morte!`, 'good', { x: this.x, y: this.y }, this.id);
+      if (by && !by.dead) { const a = Math.atan2(by.y - this.y, by.x - this.x); by.kx = (by.kx || 0) + Math.cos(a) * 14; by.ky = (by.ky || 0) + Math.sin(a) * 14; by.damage(g, 15, this, 'divino'); }
+    }
     if (by) {
       this.lastAttacker = by.id; this.lastAttackT = g.tick;
       if (amt >= 1) { if (cause !== 'combate') g.fx.blood(this.x, this.y - 12, this.race === 'zombie' ? '#4a6a3a' : '#a01818'); if (this.isPerson && !this.lock) this.setAnim('hit', 260); }
       // revide
       if (!this.job || (this.job.type !== 'fight' && this.job.type !== 'flee')) {
-        if (this.isPerson && (this.isChild || this.has('covarde'))) this.startFlee(g, by.x, by.y);
+        if (this.isPerson && !this.chosen && (this.isChild || this.has('covarde'))) this.startFlee(g, by.x, by.y);
         else if (this.isPerson || !PREY.has(this.species) || this.species === 'boar') this.setJob({ type: 'fight', target: by.id, brawl: this.isPerson && by.isPerson && by.kingdom === this.kingdom && this.kingdom >= 0 }, `Lutando contra ${by.fullName}`);
         else this.startFlee(g, by.x, by.y);
       }

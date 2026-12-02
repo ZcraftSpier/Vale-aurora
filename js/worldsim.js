@@ -477,11 +477,11 @@ export class WorldSim {
       for (const u of units) { u.skills.social = Math.min(20, u.skills.social + 0.5); }
       g.log(`Nossa caravana chegou a ${to.name} e fez bons negócios`, 'good', null, 0, { tile: to.tile });
     } else if (t.mission === 'war') {
-      const atk = units.reduce((a, u) => { const st = stats(u); return a + 1 + u.skills.combate / 8 + (u.level || 1) * 0.12 + st.atk * 0.08 + st.def * 0.05; }, 0);
+      const atk = units.reduce((a, u) => { const st = stats(u); return a + 1 + u.skills.combate / 8 + (u.level || 1) * 0.12 + st.atk * 0.08 + st.def * 0.05 + (u.chosen ? 6 : 0); }, 0);
       const def = to.soldiers * (to.kind === 'bandits' ? 0.9 : 1.1) + (to.kind === 'kingdom' ? 3 : 0);
       const ratio = atk / (atk + def + 0.01);
       for (const u of units) {
-        if (rng.chance((1 - ratio) * 0.55)) { dead.push(u); continue; }
+        if (!u.chosen && rng.chance((1 - ratio) * 0.55)) { dead.push(u); continue; }
         u.skills.combate = Math.min(20, u.skills.combate + 1); u.kills = (u.kills || 0) + rng.int(0, 2);
         u.hp = Math.max(5, u.hp - rng.int(0, 15));
       }
@@ -583,7 +583,7 @@ export class WorldSim {
     const ret = { kind: 'return', from: undefined, to: t.from, fromTile: t.b, toTile: t.a, units: [], goods: {}, mission: 'dungeon', fid: t.from };
     if (!d) { ret.units = t.units; this.travel(ret); return; }
     d.visits++;
-    const power = u => { const st = stats(u); return (u.level || 1) * 1.6 + st.atk * 0.9 + st.def * 0.7 + (u.skills.combate || 0) * 0.4 + u.hp / 15; };
+    const power = u => { const st = stats(u); return (u.level || 1) * 1.6 + st.atk * 0.9 + st.def * 0.7 + (u.skills.combate || 0) * 0.4 + u.hp / 15 + (u.chosen ? 30 : 0); };
     const found = []; let gold = 0, rooms = 0; const fallen = [];
     let alive = party.slice();
     for (let r = 1; r <= d.rooms && alive.length; r++) {
@@ -593,7 +593,8 @@ export class WorldSim {
       const pp = alive.reduce((a, u) => a + power(u), 0);
       const ratio = pp / (pp + mpower);
       for (const u of alive) {
-        if (rng.chance((1 - ratio) * 0.6)) u.hp -= rng.range(6, 22) * (1.4 - ratio) * (boss ? 1.5 : 1);
+        if (rng.chance((1 - ratio) * 0.6)) u.hp -= rng.range(6, 22) * (1.4 - ratio) * (boss ? 1.5 : 1) * (u.chosen ? 0.3 : 1);
+        if (u.hp <= 0 && u.chosen) u.hp = 1;
         if (u.hp <= 0) { fallen.push(u); continue; }
         addXp(u, Math.round(mlevel * 9 * (boss ? 3 : 1)), null);
         u.kills = (u.kills || 0) + rng.int(0, 2);
