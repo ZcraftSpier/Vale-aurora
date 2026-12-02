@@ -244,6 +244,19 @@ export class ObjArt {
           for (let k = 0; k < Math.min(5, val + 1); k++) { const [x, y] = berries[k]; px(x, y, '#8a1022', 3, 3); px(x, y, '#d8233c', 2, 2); px(x, y, '#ff8a9a'); }
         }
       });
+      case O.STATUE: return painter(32, 48, (px) => {
+        // pedestal de pedra e herói de bronze erguendo a espada
+        px(6, 38, '#3a3d42', 20, 8); px(7, 38, '#8d9198', 18, 2); px(8, 40, '#6c7077', 16, 5); px(9, 41, '#b4b8be', 14, 1);
+        px(10, 36, '#6c7077', 12, 3); px(11, 36, '#9a9ea5', 10, 1);
+        const b = '#a8742e', bl = '#e0b050', bd = '#6a4418';
+        px(13, 28, bd, 3, 8); px(17, 28, bd, 3, 8); px(13, 28, b, 2, 8); px(17, 28, b, 2, 7);
+        px(12, 18, bd, 9, 11); px(13, 18, b, 7, 10); px(14, 19, bl, 2, 8);
+        px(14, 12, bd, 5, 6); px(15, 12, b, 3, 5); px(15, 13, bl, 1, 2);
+        px(10, 18, bd, 3, 7); px(11, 19, b, 1, 5);
+        px(20, 13, bd, 3, 7); px(21, 14, b, 1, 5);
+        px(21, 2, '#c9ced4', 2, 12); px(21, 2, '#ffffff', 1, 10); px(19, 13, bl, 6, 2);
+        px(13, 10, bl, 7, 2); px(14, 9, '#ffe14a', 1, 1); px(16, 8, '#ffe14a', 1, 2); px(18, 9, '#ffe14a', 1, 1);
+      });
       case O.ARCANE: return painter(32, 32, (px) => {
         const [d, m, l] = ORES[o].c;
         blob(px, 16, 26, 10, 4, ['#4f5258', '#6c7077', '#8d9198', '#b4b8be'], 7 + v, '#2e3034', 0.35);

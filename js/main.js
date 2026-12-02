@@ -8,6 +8,7 @@ import { coolLava, POWERS } from './powers.js';
 import { WorldSim } from './worldsim.js';
 import { GlobeUI } from './globeui.js';
 import { SCENARIOS, scenarioRaces, applyScenario, rollJoinRequest, seasonEvent } from './stories.js';
+import { makeAlliance } from './legends.js';
 import { TILE, TICKS_PER_SEC } from './config.js';
 import { reseed, resetPlaces, clamp } from './util.js';
 
@@ -86,6 +87,22 @@ class App {
     g.on('hit', e => this.onHit(e));
     g.on('kill', e => this.onKill(e));
     g.on('joinreq', () => this.onJoinRequest());
+    g.on('story', c => {
+      if (this.mode !== 'local' || !$('#modal').classList.contains('hidden')) { this.ui.toast(c.title, 'royal'); return; }
+      const btns = [{ label: 'Continuar', cls: 'primary' }];
+      if (c.focus) btns.unshift({ label: 'Ver', fn: () => { const u = g.unitById(c.focus); if (u) { this.ui.selectUnit(u, true); this.ui.follow = u; } } });
+      this.ui.openStory({ ...c, buttons: btns });
+    });
+    g.on('allyoffer', f => {
+      const ws = g.ws;
+      if (this.mode !== 'local' || !$('#modal').classList.contains('hidden')) return;
+      const prev = this.speed; this.ui.setSpeed(0);
+      const resume = () => { if (this.speed === 0) this.ui.setSpeed(prev || 1); };
+      this.ui.openStory({ title: `Proposta de aliança`, kicker: 'Diplomacia', locked: true, html: `Um emissário de <b>${f.name}</b> traz uma carta selada: <i>"Nossos povos prosperam juntos. Que tal unirmos nossas espadas? Se um for atacado, o outro virá em socorro."</i><br><br>Aliados mandam reforços quando somos invadidos — mas podem nos arrastar para as guerras deles.`, buttons: [
+        { label: 'Recusar', fn: () => { ws.addRel(f, ws.local, -8); g.log(`Recusamos a aliança com ${f.name}`, 'info'); resume(); } },
+        { label: 'Aceitar aliança', cls: 'primary', fn: () => { makeAlliance(ws, f, ws.local); resume(); } },
+      ] });
+    });
     if (!this.globeUI) this.globeUI = new GlobeUI(this);
     this.renderer.resize();
     this.ui.closePanel();

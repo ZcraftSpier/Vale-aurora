@@ -373,6 +373,30 @@ export class Renderer {
     }
   }
 
+  drawEvilAura(ctx, sx, sy, z, u) {
+    const t = this.time / 1000, p = 0.5 + Math.sin(t * 4) * 0.5, sc = u.scale || 1;
+    const col = u.boss && u.race === 'zombie' ? '150,80,255' : '255,50,40';
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, 16 * z * sc);
+    gr.addColorStop(0, `rgba(${col},${0.35 + p * 0.2})`); gr.addColorStop(1, `rgba(${col},0)`);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(sx, sy, 16 * z * sc, 7 * z * sc, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = `rgba(${col},${0.5 + p * 0.4})`; ctx.lineWidth = Math.max(1, z * 0.7);
+    ctx.beginPath(); ctx.ellipse(sx, sy, 10 * z * sc, 4.2 * z * sc, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  drawEvilLabel(ctx, sx, sy, z, u) {
+    const sc = u.scale || 1, fly = u.species === 'dragon';
+    const top = sy - (u.isPerson ? 52 : fly ? 110 : 26 * sc + 8) * z;
+    const label = u.boss ? `${u.boss.name}, ${u.boss.title}` : `${u.name} • Nêmesis`;
+    ctx.font = `700 ${Math.round(4.8 * z)}px system-ui, sans-serif`; ctx.textAlign = 'center';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(40,6,6,0.8)'; ctx.fillRect(sx - tw / 2 - 3, top - 5 * z, tw + 6, 7 * z);
+    ctx.fillStyle = '#ff7a6a'; ctx.fillText(label, sx, top + 0.6 * z);
+    // barra de vida
+    const bw = 26 * z, by = top + 3 * z;
+    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(sx - bw / 2 - 1, by - 1, bw + 2, 2.4 * z + 2);
+    ctx.fillStyle = '#e0302a'; ctx.fillRect(sx - bw / 2, by, bw * Math.max(0, u.hp / u.maxHp), 2.4 * z);
+  }
   drawChosenAura(ctx, sx, sy, z) {
     const t = this.time / 1000, p = 0.5 + Math.sin(t * 3) * 0.5;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -450,6 +474,9 @@ export class Renderer {
       if (kc && z > 0.9) { ctx.fillStyle = kc; ctx.globalAlpha = 0.75; ctx.fillRect(sx - 2 * z, sy - 0.5 * z, 4 * z, 1.2 * z); ctx.globalAlpha = 1; }
     }
     if (u.chosen && !u.dead && mode !== 'over') this.drawChosenAura(ctx, sx, sy, z);
+    if ((u.boss || u.nemesis) && !u.dead && mode !== 'over') this.drawEvilAura(ctx, sx, sy, z, u);
+    if (u.allyOf && !u.dead && mode !== 'base' && z > 1.1) { ctx.fillStyle = '#5ad07a'; ctx.fillRect(sx - 1.5 * z, sy - 40 * z, 3 * z, 3 * z); ctx.fillStyle = '#d8ffe0'; ctx.fillRect(sx - 0.5 * z, sy - 39 * z, z, z); }
+    if ((u.boss || u.nemesis) && !u.dead && mode !== 'base' && z > 0.9) this.drawEvilLabel(ctx, sx, sy, z, u);
     if (mode === 'base') return;
     if (u.chosen && !u.dead && u.isPerson) this.drawChosenMark(ctx, u, sx, sy, z);
     if (u.isPerson) {
@@ -463,7 +490,8 @@ export class Renderer {
     } else {
       const fly = u.species === 'dragon';
       const spr = this.animalArt.get(u.species, u.dead ? 0 : u.frame, u.sex === 'm');
-      const ws = spr.width * z, hs = spr.height * z;
+      const bsc = u.scale || 1;
+      const ws = spr.width * z * bsc, hs = spr.height * z * bsc;
       const lift = fly ? (40 + Math.sin(this.time / 300) * 4) * z : 0;
       ctx.save();
       ctx.translate(sx, sy - lift);

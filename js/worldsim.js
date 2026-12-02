@@ -5,6 +5,7 @@ import { rng, makePlace, makeKingdomName, KINGDOM_COLORS, clamp } from './util.j
 import { Planet, BIOMES } from './planet.js';
 import { Unit } from './units.js';
 import { makeItem, equipItem, randomLoot, stats, addXp, itemPower, refreshMaxHp } from './items.js';
+import { legendsDaily, monstersTick, addRoadTrip, roadSpeed, joinAllies, sendReinforcements, updateAllyGroup, resolveHunt, deed, spawnMonster } from './legends.js';
 
 let NEXT_FID = 100, NEXT_TRAV = 1, NEXT_GROUP = 1;
 export function setWsIds(o) { NEXT_FID = o.fid; NEXT_TRAV = o.trav; NEXT_GROUP = o.group; }
@@ -84,6 +85,7 @@ export class WorldSim {
     for (let k = 0; k < 2; k++) { const tile = this.freeTile(colonyTile, 3, 9, false); if (tile >= 0) this.createFaction({ kind: 'bandits', race: 'bandit', tile, pop: rng.int(8, 18), aggression: 1 }); }
     { const tile = this.freeTile(colonyTile, 6, 18, false); if (tile >= 0) this.createFaction({ kind: 'undead', race: 'zombie', tile, pop: rng.int(10, 25), aggression: 1 }); }
     this.spawnDungeons(colonyTile, 6);
+    if (this.g) { spawnMonster(this, this.g, 'dragon'); spawnMonster(this, this.g); }
     for (const f of this.factions.values()) this.updateSoldiers(f);
     // relações iniciais
     const all = [...this.factions.values()];
@@ -105,7 +107,7 @@ export class WorldSim {
   atWar(a, b) { return a.wars.includes(b.id); }
   setWar(a, b, on, silent = false) {
     if (on === this.atWar(a, b)) return;
-    if (on) { a.wars.push(b.id); b.wars.push(a.id); }
+    if (on) { a.wars.push(b.id); b.wars.push(a.id); if (!this._joining) { this._joining = true; try { joinAllies(this, a, b); joinAllies(this, b, a); } finally { this._joining = false; } } }
     else { a.wars = a.wars.filter(x => x !== b.id); b.wars = b.wars.filter(x => x !== a.id); }
     if (silent) return;
     const g = this.g;
@@ -142,6 +144,7 @@ export class WorldSim {
       if (t.t >= 1 && !t.done) { t.done = true; this.arrive(g, t); }
     }
     this.travelers = this.travelers.filter(t => !t.done);
+    monstersTick(this, g);
     if (g.tick % 20 === 0) this.updateGroups(g);
   }
   daily(g) {
@@ -201,7 +204,7 @@ export class WorldSim {
           if (o === f || o.dead || o.kind !== 'kingdom' || this.atWar(f, o) || this.getRel(f, o) < 0) continue;
           const d = P.tileDist(f.tile, o.tile);
           if (d > 16) continue;
-          if (rng.chance(o.local ? 0.2 : 0.06)) this.travel({ kind: 'caravan', from: f.id, to: o.id });
+          if (rng.chance((o.local ? 0.2 : 0.06) / roadSpeed(this, f.id, o.id))) this.travel({ kind: 'caravan', from: f.id, to: o.id });
           if (o.local && rng.chance(0.04)) this.travel({ kind: 'envoy', from: f.id, to: o.id });
         }
       }
@@ -216,6 +219,7 @@ export class WorldSim {
       if (tile >= 0) { const f = this.createFaction({ kind: 'kingdom', race: rng.pick(['human', 'elf', 'orc']), tile, pop: rng.int(15, 30), founded: g.day }); this.updateSoldiers(f); for (const o of all) if (o !== f) this.setRel(f, o, this.baseRel(f, o)); g.log(`Colonos fundaram um novo reino distante: ${f.name}`, 'kingdom', null, 0, { tile }); }
     }
     for (const d of this.dungeons) if (d.cleared && g.day - d.clearedDay > 24 && rng.chance(0.1)) { d.cleared = false; d.level = Math.min(6, d.level + 1); d.rooms = 3 + d.level; g.log(`Criaturas voltaram a habitar ${d.name}, mais perigosas que antes`, 'danger', null, 0, { tile: d.tile }); }
+    legendsDaily(this, g);
     this.localDecisions(g);
   }
 
@@ -277,7 +281,8 @@ export class WorldSim {
     const from = this.factions.get(o.from), to = o.toTile !== undefined ? null : this.factions.get(o.to);
     const a = o.fromTile ?? from.tile, b = o.toTile ?? to.tile;
     const d = P.tileDist(a, b);
-    const tv = Object.assign({ id: NEXT_TRAV++, t: 0, dur: Math.max(500, Math.round(d * (o.kind === 'raid' || o.mission === 'war' ? 200 : 260))), a, b }, o);
+    const rs = from && to ? roadSpeed(this, from.id, to.id) : 1;
+    const tv = Object.assign({ id: NEXT_TRAV++, t: 0, dur: Math.max(400, Math.round(d * (o.kind === 'raid' || o.mission === 'war' ? 200 : 260) * rs)), a, b }, o);
     this.travelers.push(tv);
     return tv;
   }
@@ -299,7 +304,7 @@ export class WorldSim {
       if (to.kind === 'kingdom' && (to.pop < 8 || (ratio > 0.75 && rng.chance(0.3)))) this.destroy(to, from);
       else if (rng.chance(0.3)) this.news.unshift({ day: g.day, text: `${from.name} atacou ${to.name}` });
     }
-    if (t.kind === 'caravan' && from && !from.dead) { this.addRel(from, to, 2); from.wealth += 10; to.wealth += 10; }
+    if (t.kind === 'caravan' && from && !from.dead) { this.addRel(from, to, 2); from.wealth += 10; to.wealth += 10; addRoadTrip(this, from, to); }
   }
   destroy(f, by) {
     if (f.dead) return;
@@ -341,6 +346,7 @@ export class WorldSim {
       units.forEach(u => { u.groupId = gr.id; });
       g.log(`Uma força de ${units.length} guerreiros de ${from.name} invadiu pelo ${dir}!`, 'war', { x: units[0].x, y: units[0].y });
       g.raidAlarm(units);
+      sendReinforcements(this, g, from);
       g.sound('horn');
       g.emit('alert', { x: units[0].x, y: units[0].y });
     } else if (t.kind === 'caravan' || t.kind === 'envoy') {
@@ -356,7 +362,7 @@ export class WorldSim {
       }
       if (!units.length) return;
       let mule = null;
-      if (t.kind === 'caravan') { mule = g.spawnAnimal('mule', units[0].x + 10, units[0].y); mule.wf = from.id; mule.leader = units[0].id; }
+      if (t.kind === 'caravan') { addRoadTrip(this, from, to); mule = g.spawnAnimal('mule', units[0].x + 10, units[0].y); mule.wf = from.id; mule.leader = units[0].id; }
       const gr = this.newGroup({ kind: t.kind, fid: from.id, units: units.map(u => u.id), initial: units.length, state: 'go', angle: ang, mule: mule && mule.id });
       units.forEach(u => { u.groupId = gr.id; }); if (mule) mule.groupId = gr.id;
       g.log(t.kind === 'envoy' ? `Um emissário de ${from.name} chegou pelo ${dir}` : `Uma caravana de mercadores de ${from.name} chegou pelo ${dir}`, 'good', { x: units[0].x, y: units[0].y });
@@ -369,9 +375,9 @@ export class WorldSim {
     const lf = this.local;
     if (!lf || !units.length) return;
     const ang = this.planet.bearing(lf.tile, target.tile);
-    const gr = this.newGroup({ kind: 'out', mission, dungeon: target.dungeon, fid: lf.id, target: target.id, targetTile: target.tile, units: units.map(u => u.id), initial: units.length, state: 'leave', angle: ang, goods, left: [] });
-    for (const u of units) { u.groupId = gr.id; u.job = null; u.home = -1; u.setJob({ type: 'leave', angle: ang }, mission === 'war' ? `Marchando contra ${target.name}` : mission === 'trade' ? `Partindo em caravana para ${target.name}` : 'Partindo para fundar uma colônia'); }
-    const txt = mission === 'dungeon' ? `${units.length} aventureiros partiram para explorar ${target.name}` : mission === 'war' ? `Um exército de ${units.length} soldados partiu para atacar ${target.name}` : mission === 'trade' ? `Uma caravana partiu para negociar com ${target.name}` : mission === 'rebels' ? `Os rebeldes deixaram a cidade` : `${units.length} colonos partiram para fundar uma nova colônia`;
+    const gr = this.newGroup({ kind: 'out', mission, dungeon: target.dungeon, monster: target.monster, fid: lf.id, target: target.id, targetTile: target.tile, units: units.map(u => u.id), initial: units.length, state: 'leave', angle: ang, goods, left: [] });
+    for (const u of units) { u.groupId = gr.id; u.job = null; u.home = -1; u.setJob({ type: 'leave', angle: ang }, mission === 'war' ? `Marchando contra ${target.name}` : mission === 'trade' ? `Partindo em caravana para ${target.name}` : mission === 'hunt' ? `Partindo para caçar ${target.name}` : mission === 'dungeon' ? `Partindo para ${target.name}` : 'Partindo para fundar uma colônia'); }
+    const txt = mission === 'hunt' ? `${units.length} caçadores partiram atrás de ${target.name}` : mission === 'dungeon' ? `${units.length} aventureiros partiram para explorar ${target.name}` : mission === 'war' ? `Um exército de ${units.length} soldados partiu para atacar ${target.name}` : mission === 'trade' ? `Uma caravana partiu para negociar com ${target.name}` : mission === 'rebels' ? `Os rebeldes deixaram a cidade` : `${units.length} colonos partiram para fundar uma nova colônia`;
     g.log(txt, mission === 'war' ? 'war' : 'info', { x: units[0].x, y: units[0].y });
   }
   onUnitLeft(g, u) {
@@ -414,13 +420,15 @@ export class WorldSim {
           for (const u of alive) { u.job = null; u.setJob({ type: 'leave', angle: gr.angle }, 'Partindo'); }
         }
         if (gr.leaving && alive.every(u => u.left || u.dead)) gr.done = true;
+      } else if (gr.kind === 'allyhelp') {
+        updateAllyGroup(this, g, gr);
       } else if (gr.kind === 'out') {
         // todos saíram do mapa (ou morreram) -> viajante no globo
         if (alive.length === 0) {
           gr.done = true;
           if (!gr.left.length) continue;
           if (gr.mission === 'rebels') { this.foundRebels(g, gr); continue; }
-          this.travel({ kind: 'expedition', mission: gr.mission, from: gr.fid, to: gr.target >= 0 ? gr.target : undefined, toTile: gr.target < 0 ? gr.targetTile : undefined, units: gr.left, goods: gr.goods, dungeon: gr.dungeon });
+          this.travel({ kind: 'expedition', mission: gr.mission, from: gr.fid, to: gr.target >= 0 ? gr.target : undefined, toTile: gr.target < 0 ? gr.targetTile : undefined, units: gr.left, goods: gr.goods, dungeon: gr.dungeon, monster: gr.monster });
         }
       }
     }
@@ -455,6 +463,7 @@ export class WorldSim {
   resolveExpedition(g, t, from, to) {
     const P = this.planet;
     if (t.mission === 'dungeon') { this.resolveDungeon(g, t); return; }
+    if (t.mission === 'hunt') { resolveHunt(this, g, t); return; }
     const units = t.units;
     const ret = { kind: 'return', from: t.to, to: t.from, fromTile: t.b, toTile: t.a, units, goods: {}, mission: t.mission, fid: t.from };
     const dead = [];
@@ -469,6 +478,7 @@ export class WorldSim {
     }
     if (!to || to.dead) { ret.note = 'encontraram apenas ruínas'; this.travel(ret); return; }
     if (t.mission === 'trade') {
+      if (from && to) addRoadTrip(this, from, to, 2);
       let value = Object.entries(t.goods || {}).reduce((a, [r, v]) => a + v * PRICE[r], 0) * 1.25;
       const got = {};
       for (const [r, max] of [['iron', 20], ['gold', 8], ['food', 60]]) { const n = Math.min(max, Math.floor(value / PRICE[r])); if (n > 0) { got[r] = n; value -= n * PRICE[r]; } }
@@ -618,19 +628,21 @@ export class WorldSim {
     ret.goods = { gold };
     const loot = found.map(it => `${it.name} (${['comum', 'incomum', 'raro', 'épico', 'LENDÁRIO'][it.rarity]})`).join(', ');
     const enemy = rng.pick(d.mobs);
+    if (d.cleared) { const ch = alive.find(u => u.chosen); if (ch) { deed(g, ch, 'dungeon'); const live = g.unitById(ch.id); if (live && live !== ch) live.prophecy = ch.prophecy; } }
     if (d.cleared) g.log(`Nossos aventureiros enfrentaram ${enemy} e derrotaram ${d.boss} em ${d.name}! ${loot ? 'Encontraram: ' + loot + '.' : ''}`, 'good', null, 0, { tile: d.tile });
     else g.log(`A expedição em ${d.name} lutou contra ${enemy} e ${rooms ? `atravessou ${rooms} de ${d.rooms} salões antes de recuar` : 'foi repelida logo na entrada'}. ${loot ? 'Trouxeram: ' + loot + '.' : ''}`, rooms ? 'info' : 'danger', null, 0, { tile: d.tile });
     if (alive.length) this.travel(ret);
   }
 
   serialize() {
-    return { dungeons: this.dungeons, seed: this.seed, freq: this.freq, factions: [...this.factions.values()], travelers: this.travelers, groups: this.groups, localFid: this.localFid, news: this.news.slice(0, 50), ids: getWsIds() };
+    return { dungeons: this.dungeons, seed: this.seed, freq: this.freq, factions: [...this.factions.values()], travelers: this.travelers, groups: this.groups, localFid: this.localFid, news: this.news.slice(0, 50), ids: getWsIds(), roads: this.roads || {}, alliances: this.alliances || {}, monsters: this.monsters || [], lastMonsterLocal: this.lastMonsterLocal || 0, lastAllyOffer: this.lastAllyOffer || 0 };
   }
   static deserialize(d) {
     const ws = new WorldSim(d.seed, d.freq);
     for (const f of d.factions) ws.factions.set(f.id, f);
     ws.dungeons = d.dungeons || [];
     ws.travelers = d.travelers || []; ws.groups = d.groups || []; ws.localFid = d.localFid; ws.news = d.news || [];
+    ws.roads = d.roads || {}; ws.alliances = d.alliances || {}; ws.monsters = d.monsters || []; ws.lastMonsterLocal = d.lastMonsterLocal || 0; ws.lastAllyOffer = d.lastAllyOffer || 0;
     setWsIds(d.ids);
     return ws;
   }

@@ -25,7 +25,7 @@ export const BUILDABLE = new Set([T.SAND, T.GRASS, T.FOREST, T.DRY, T.SNOW, T.HI
 export const O = {
   NONE: 0, OAK: 1, PINE: 2, PALM: 3, BUSH: 4, ROCK: 5, IRON: 6, GOLD: 7,
   CROP: 8, SAPLING: 9, STUMP: 10, BUILDING: 11, GRAVE: 12, FLOWER: 13, CACTUS: 14,
-  COPPER: 15, TIN: 16, COAL: 17, SILVER: 18, GEMS: 19, MITHRIL: 20, ADAMANT: 21, ARCANE: 22,
+  COPPER: 15, TIN: 16, COAL: 17, SILVER: 18, GEMS: 19, MITHRIL: 20, ADAMANT: 21, ARCANE: 22, STATUE: 23,
 };
 // minérios: recurso que rendem, quantidade, resistência e cores do veio (escuro, claro, brilho)
 export const ORES = {
@@ -41,9 +41,9 @@ export const ORES = {
   [O.ARCANE]:  { res: 'arcane',  name: 'Cristal arcano',      amt: 2, hp: 5, c: ['#2a2a8a', '#8a7aff', '#e0d8ff'], glow: '#a08aff', crystal: true },
 };
 export const isOre = o => !!ORES[o];
-export const OBJ_NAMES = ['', 'Carvalho', 'Pinheiro', 'Palmeira', 'Arbusto de frutas', 'Rocha', 'Minério de ferro', 'Veio de ouro', 'Plantação', 'Muda', 'Toco', 'Construção', 'Túmulo', 'Flores', 'Cacto', 'Minério de cobre', 'Minério de estanho', 'Veio de carvão', 'Veio de prata', 'Veio de gemas', 'Veio de mitril', 'Veio de adamantina', 'Cristal arcano'];
+export const OBJ_NAMES = ['', 'Carvalho', 'Pinheiro', 'Palmeira', 'Arbusto de frutas', 'Rocha', 'Minério de ferro', 'Veio de ouro', 'Plantação', 'Muda', 'Toco', 'Construção', 'Túmulo', 'Flores', 'Cacto', 'Minério de cobre', 'Minério de estanho', 'Veio de carvão', 'Veio de prata', 'Veio de gemas', 'Veio de mitril', 'Veio de adamantina', 'Cristal arcano', 'Estátua de um herói'];
 export const isTree = o => o === O.OAK || o === O.PINE || o === O.PALM;
-export const OBJ_BLOCKS = o => o === O.ROCK || o === O.BUILDING || (o >= 15 && o <= 22) || o === O.IRON || o === O.GOLD;
+export const OBJ_BLOCKS = o => o === O.ROCK || o === O.BUILDING || (o >= 15 && o <= 23) || o === O.IRON || o === O.GOLD;
 export const OBJ_SLOW = o => (isTree(o) || o === O.CACTUS ? 1.6 : 1);
 
 // Construções

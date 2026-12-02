@@ -284,7 +284,7 @@ export function refreshMaxHp(u) {
   if (!u.isPerson) return;
   const st = stats(u);
   const old = u.maxHp;
-  u.maxHp = Math.round((u.baseHp || 40) + (u.level - 1) * 4 + st.hp + (u.chosen ? 90 + u.level * 6 : 0));
+  u.maxHp = Math.round((u.baseHp || 40) + (u.level - 1) * 4 + st.hp + (u.chosen ? 90 + u.level * 6 + (u.ascension || 0) * 40 : 0));
   if (old) u.hp = Math.min(u.maxHp, u.hp + Math.max(0, u.maxHp - old));
 }
 export function syncGear(u) {

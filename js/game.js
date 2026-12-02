@@ -6,6 +6,7 @@ import { makeItem, equipItem, randomLoot, refreshMaxHp } from './items.js';
 import { Kingdom, Building, newKingdomColor, makePlace, makeKingdomName } from './kingdoms.js';
 import { FX, Sfx } from './fx.js';
 import { rng, reseed, clamp, resetPlaces } from './util.js';
+import { bossSlain, nemesisSlain, chosenDied, deed, newProphecy, makeNemesis } from './legends.js';
 
 const PREY = new Set(['deer', 'boar', 'sheep', 'chicken']);
 let NEXT_TOWN = 1;
@@ -226,6 +227,10 @@ export class Game {
     if (self.race === 'zombie') return o.isPerson && o.race !== 'zombie';
     if (o.race === 'zombie') return self.isPerson;
     if (o.species === 'dragon') return self.isPerson;
+    if (o.boss) return self.isPerson;
+    if (self.boss) return o.isPerson;
+    if (self.allyOf) return (o.raider || o.faction === 'bandit' || o.race === 'zombie') && !o.dead;
+    if (o.allyOf && (self.raider || self.faction === 'bandit')) return true;
     if (self.raider) return o.isPerson && !o.raider && o.kingdom === this.colonyKid;
     if (o.raider) return self.isPerson && !self.raider && self.kingdom === this.colonyKid;
     if (self.faction === 'bandit') return o.isPerson && o.faction !== 'bandit';
@@ -578,6 +583,9 @@ export class Game {
     u.note(this, 'Foi escolhido(a) pelos deuses');
     this.fx.chosenBurst(u);
     this.log(`Os deuses escolheram ${u.fullName}! Uma luz dourada desce dos céus.`, 'good', { x: u.x, y: u.y }, u.id);
+    if (!this.nemesis || this.nemesis.defeated) makeNemesis(this, u); else this.nemesis.of = u.id;
+    const p = newProphecy(this, u);
+    if (p) this.emit('story', { title: 'Uma profecia', kicker: 'O Escolhido', html: `Os sábios leram as estrelas: <i>"${u.fullName} deverá <b>${p.text.toLowerCase()}</b>. Só então sua luz crescerá."</i><br><br>Mas toda luz projeta uma sombra: <b>${this.nemesis.name} ${this.nemesis.title}</b> jurou destruir o(a) Escolhido(a).`, units: [u] });
   }
   unmakeChosen(u) { u.chosen = false; refreshMaxHp(u); u.hp = Math.min(u.hp, u.maxHp); u.note(this, 'Perdeu a bênção dos deuses'); this.log(`${u.fullName} deixou de ser o(a) Escolhido(a)`, 'info', { x: u.x, y: u.y }, u.id); }
 
@@ -692,6 +700,10 @@ export class Game {
 
   onDeath(u, cause, killer) {
     if (u.isPerson && this.lineage && this.lineage[u.id]) this.recordLineage(u);
+    if (u.boss && this.ws) bossSlain(this.ws, this, u, killer);
+    if (u.nemesis) nemesisSlain(this, u, killer);
+    if (u.chosen && u.kingdom === this.colonyKid) chosenDied(this, u);
+    if (killer && killer.chosen && (u.isPerson || u.boss || ['wolf', 'bear', 'boar', 'dragon'].includes(u.species))) deed(this, killer, 'kills');
     this.stats.deaths++;
     const g = this;
     if (u.isPerson) {

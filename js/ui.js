@@ -199,9 +199,9 @@ export class UI {
     const g = this.g;
     if (!u.isPerson) {
       const st = u.dead ? 'Morto' : u.job ? u.status : 'Parado';
-      return [`${ANIMAL_NAMES[u.species] || u.name}`, `
+      return [u.boss ? `${u.boss.name}, ${u.boss.title}` : `${ANIMAL_NAMES[u.species] || u.name}`, `
         <div class="row"><canvas class="portrait" width="72" height="72"></canvas>
-        <div><div class="big">${esc(ANIMAL_NAMES[u.species])}${u.sex === 'm' ? ' (macho)' : ' (fêmea)'}</div><div class="muted">${Math.floor(u.age)} anos • ${esc(st)}</div></div></div>
+        <div><div class="big">${u.boss ? esc(u.boss.name) + ' <span class="muted">' + esc(u.boss.title) + '</span>' : esc(ANIMAL_NAMES[u.species]) + (u.sex === 'm' ? ' (macho)' : ' (fêmea)')}</div><div class="muted">${Math.floor(u.age)} anos • ${esc(st)}</div></div></div>
         <div class="bars">${this.bar('Vida', u.hp / u.maxHp * 100, '#4cd964', Math.ceil(u.hp))}${u.species !== 'dragon' ? this.bar('Fome', u.food, '#e0a040') : ''}</div>
         ${u.kills ? `<div class="muted">Abates: ${u.kills}</div>` : ''}
         <div class="btns"><button class="btn" id="btn-follow">${this.follow === u ? 'Parar de seguir' : 'Seguir com a câmera'}</button></div>`];
@@ -243,6 +243,7 @@ export class UI {
         </div>
         ${u.race !== 'zombie' ? `<div class="bars">${this.bar('Fome', u.food, '#e0a040')}${this.bar('Energia', u.rest, '#6aa8ff')}${this.bar('Humor', mood, mood > 50 ? '#6cc25a' : mood > 25 ? '#f2c14e' : '#e05a4a', mood)}</div><div class="muted">Humor: ${moodTxt}</div>` : ''}
         ${u.backstory ? `<div class="backstory">${ico('scroll')} ${esc(u.backstory)}</div>` : ''}
+        ${u.chosen ? this.chosenJourneyHtml(u) : ''}
         ${u.chosen ? `<h4>Bênçãos do Escolhido</h4><div class="chips chosen-perks">${['Dano ×2,4', 'Dano recebido −60%', `+${90 + lvl * 6} de vida`, 'Cura 6× mais rápido', 'Não morre de velhice', 'Imune a doenças', 'Fome e fogo quase não ferem', 'Proteção divina contra a morte' + (this.g.tick - (u.wardT ?? -1e9) > DAY_TICKS * 2 ? ' (pronta)' : ' (recarregando)'), 'XP em dobro', '+30% de velocidade', 'Nunca foge', 'Inspira aliados próximos'].map(t => `<span class="chip">${t}</span>`).join('')}</div>` : ''}
         ${traits ? `<h4>Traços</h4><div class="chips">${traits}</div>` : ''}
         ${u.race !== 'zombie' ? `<h4>Pensamentos</h4><div class="chips">${thoughts || '<span class="muted">Nada em mente</span>'}</div>` : ''}`;
@@ -487,6 +488,18 @@ export class UI {
   // ---------- menu ----------
   openModal(html) { this.modalLocked = false; $('#modal-card').innerHTML = html; $('#modal').classList.remove('hidden'); }
   closeModal() { this.modalLocked = false; $('#modal').classList.add('hidden'); }
+  chosenJourneyHtml(u) {
+    const p = u.prophecy, n = this.g.nemesis;
+    const pct = p ? Math.round(p.prog / p.goal * 100) : 0;
+    return `<h4>Jornada do Escolhido</h4>
+      <div class="journey">
+        <div class="jr-row"><span class="jr-k">Ascensão</span><b class="jr-asc">${'✦'.repeat(u.ascension || 0) || '—'}</b></div>
+        ${p ? `<div class="jr-proph"><small>Profecia</small><b>${esc(p.text)}</b><div class="bar"><b style="width:${pct}%"></b></div><em>${p.type === 'level' ? `nível ${p.prog}/${p.goal}` : `${p.prog}/${p.goal}`}</em></div>` : ''}
+        ${n ? `<div class="jr-nem ${n.defeated ? 'done' : ''}"><small>Nêmesis</small><b>${esc(n.name)} ${esc(n.title)}</b><em>${n.defeated ? 'Derrotado(a)' : `Nível ${n.level} • ${n.encounters} encontro${n.encounters === 1 ? '' : 's'} • só cai pelas mãos do Escolhido`}</em></div>` : ''}
+        ${(u.feats || []).length ? `<div class="jr-feats">${u.feats.map(f => `<div>✦ ${esc(f.t)} <small>${esc(f.d)}</small></div>`).join('')}</div>` : ''}
+      </div>`;
+  }
+
   // ---------- árvore genealógica ----------
   openFamilyTree(id) {
     const g = this.g, P = i => g.person(i);

@@ -1,3 +1,4 @@
+import { MKIND, mFull, allied, roadLevel, makeAlliance, breakAlliance } from './legends.js';
 import { SCENARIOS } from './stories.js';
 // Visão do planeta: globo girável com facções, viajantes, guerras e ações sobre outras civilizações.
 import { GlobeView, BIOMES } from './planet.js';
@@ -53,6 +54,22 @@ export class GlobeUI {
     // tile selecionado
     if (this.sel >= 0) this.outline(ctx, this.sel, W, H, '#ffe14a', 2 * dpr);
     const lf = ws.local;
+    // estradas entre reinos (trilha, estrada, pavimentada)
+    for (const r of Object.values(ws.roads || {})) {
+      if (!r.lvl) continue;
+      const a = ws.factions.get(r.a), b = ws.factions.get(r.b);
+      if (!a || !b || a.dead || b.dead) continue;
+      if (r.lvl === 1) ctx.setLineDash([2 * dpr, 3 * dpr]);
+      if (r.lvl === 3) this.arc(ctx, a.tile, b.tile, W, H, 'rgba(40,30,20,0.6)', dpr * 3.6);
+      this.arc(ctx, a.tile, b.tile, W, H, ['', 'rgba(200,170,120,0.75)', 'rgba(220,190,130,0.9)', 'rgba(236,228,210,0.95)'][r.lvl], dpr * [0, 1.2, 1.8, 2.2][r.lvl]);
+      ctx.setLineDash([]);
+    }
+    // alianças: fio dourado
+    for (const [key] of Object.entries(ws.alliances || {})) {
+      const [ia, ib] = key.split('-').map(Number); const a = ws.factions.get(ia), b = ws.factions.get(ib);
+      if (!a || !b || a.dead || b.dead) continue;
+      ctx.setLineDash([1 * dpr, 4 * dpr]); this.arc(ctx, a.tile, b.tile, W, H, 'rgba(255,215,80,0.95)', dpr * 2.2); ctx.setLineDash([]);
+    }
     // linhas de guerra
     ctx.setLineDash([4 * dpr, 4 * dpr]);
     for (const f of ws.factions.values()) {
@@ -84,6 +101,19 @@ export class GlobeUI {
       ctx.drawImage(icon('dungeon'), Math.round(x - s / 2), Math.round(y - s), s, s);
       ctx.globalAlpha = 1;
       if (this.sel === d.tile || this.view.zoom > 2) { ctx.font = `${Math.round(10 * dpr)}px 'Pixelify Sans', sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(10,12,20,0.75)'; const tw = ctx.measureText(d.name).width; ctx.fillRect(x - tw / 2 - 3 * dpr, y + 2 * dpr, tw + 6 * dpr, 13 * dpr); ctx.fillStyle = '#ff9a7a'; ctx.fillText(d.name, x, y + 12 * dpr); }
+    }
+    // monstros lendários
+    for (const m of ws.monsters || []) {
+      if (m.dead || m.state === 'visiting') continue;
+      const pos = m.state === 'move' ? P.slerp(m.a, m.b, m.t) : P.pos[m.tile];
+      const [x, y, z] = this.view.project(pos, W, H);
+      if (z <= 0.05) continue;
+      const s = 20 * dpr * Math.min(1.4, 0.8 + this.view.zoom * 0.25), pulse = 0.5 + Math.sin(time / 250) * 0.5;
+      if (m.state === 'move') this.arc(ctx, null, m.b, W, H, 'rgba(255,60,60,0.35)', dpr, pos);
+      ctx.fillStyle = `rgba(255,40,30,${0.25 + pulse * 0.25})`; ctx.beginPath(); ctx.arc(x, y - s / 2, s * 0.75, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 1.5 * dpr; ctx.beginPath(); ctx.arc(x, y - s / 2, s * 0.62, 0, Math.PI * 2); ctx.stroke();
+      ctx.drawImage(icon(MKIND[m.kind].icon), Math.round(x - s / 2), Math.round(y - s), s, s);
+      if (this.sel === m.tile || this.view.zoom > 1.8) { ctx.font = `${Math.round(10 * dpr)}px 'Pixelify Sans', sans-serif`; ctx.textAlign = 'center'; const tw = ctx.measureText(m.name).width; ctx.fillStyle = 'rgba(30,6,6,0.8)'; ctx.fillRect(x - tw / 2 - 3 * dpr, y + 2 * dpr, tw + 6 * dpr, 13 * dpr); ctx.fillStyle = '#ff8a7a'; ctx.fillText(m.name, x, y + 12 * dpr); }
     }
     // assentamentos
     ctx.textAlign = 'center';
@@ -169,6 +199,15 @@ export class GlobeUI {
     </div>`;
     let title = b.name;
     const btns = [];
+    const mon = (ws.monsters || []).find(m => !m.dead && m.state !== 'visiting' && (m.tile === i || (m.state === 'move' && m.b === i)));
+    if (mon && !this.choose) {
+      const away = ws.travelers.some(t => t.monster === mon.id) || ws.groups.some(gr => gr.monster === mon.id);
+      html = `<div class="mon-card"><div class="mon-h">${ico(MKIND[mon.kind].icon)}<div><b>${esc(mFull(mon))}</b><small>Monstro lendário • ${mon.state === 'move' ? 'em movimento' : 'descansando'}</small></div></div>
+        <div class="mon-hp"><div class="bar"><b style="width:${Math.max(0, mon.hp / mon.maxHp * 100)}%"></b></div><em>${Math.max(0, Math.round(mon.hp))}/${mon.maxHp}</em></div>
+        <div class="mon-st"><span>Poder <b>${mon.power}</b></span><span>Vítimas <b>${mon.kills}</b></span></div></div>` + html;
+      if (lf && !away) btns.push(`<button class="btn primary" data-act="hunt" data-mid="${mon.id}">${ico('swords')} Caçar ${esc(mon.name)}</button>`);
+      else if (away) html += '<div class="muted" style="margin-top:6px">Nossos caçadores estão a caminho.</div>';
+    }
     if (this.choose) {
       title = 'Fundar civilização';
       if (P.habitable(i) && !f) {
@@ -186,12 +225,15 @@ export class GlobeUI {
         <div class="li"><span>${ico('swords')} Guerreiros</span><span>${f.soldiers}</span></div>
         <div class="li"><span>${ico('gold')} Riqueza</span><span>${f.wealth}</span></div>
         ${rel !== null ? `<div class="li"><span>Relação conosco</span><span>${war ? ico('swords') + ' GUERRA' : rel > 30 ? ico('heart') + ' Amigável' : rel < -30 ? ico('anger') + ' Hostil' : 'Neutra'} (${rel})</span></div>` : ''}
+        ${lf && f !== lf && allied(ws, f, lf) ? `<div class="li"><span>${ico('flag')} Aliança</span><span style="color:#ffd84a">Aliados</span></div>` : ''}
+        ${lf && f !== lf && roadLevel(ws, f.id, lf.id) ? `<div class="li"><span>Ligação</span><span>${['', 'Trilha', 'Estrada', 'Estrada pavimentada'][roadLevel(ws, f.id, lf.id)]}</span></div>` : ''}
         ${f.wars.length ? `<div class="li"><span>Em guerra com</span><span>${f.wars.map(id => esc(ws.factions.get(id)?.name || '?')).slice(0, 4).join(', ')}</span></div>` : ''}
       </div>`;
       if (f.local) btns.push(`<button class="btn primary" data-act="local">${ico('house')} Ver a colônia</button>`);
       else {
         if (f.kind === 'kingdom') btns.push(`<button class="btn primary" data-act="observe">${ico('inspect')} Observar esta civilização</button>`);
         if (lf && f.kind === 'kingdom' && !war) btns.push(`<button class="btn" data-act="trade">${ico('chest')} Enviar caravana</button>`);
+        if (lf && f.kind === 'kingdom' && !war) btns.push(allied(ws, f, lf) ? `<button class="btn" data-act="unally">${ico('flag')} Romper aliança</button>` : `<button class="btn" data-act="ally">${ico('flag')} Propor aliança</button>`);
         if (lf) btns.push(`<button class="btn" data-act="army">${ico('swords')} Enviar exército</button>`);
         html += `<h4>Poderes divinos</h4>`;
         if (lf && f.kind === 'kingdom') btns.push(war ? `<button class="btn" data-act="peace">${ico('flag')} Impor paz</button>` : `<button class="btn" data-act="war">${ico('swords')} Semear guerra</button>`);
@@ -220,7 +262,7 @@ export class GlobeUI {
     return [title, html, f];
   }
   bindPanel(body, i, f) {
-    const app = this.app, ws = this.ws, g = app.game;
+    const app = this.app, ws = this.ws, g = app.game, lf = ws.local;
     body.querySelectorAll('[data-race]').forEach(b => b.addEventListener('click', () => { this.choose.race = b.dataset.race; app.ui.render(true); }));
     body.querySelectorAll('[data-scen]').forEach(b => b.addEventListener('click', () => { this.choose.scen = b.dataset.scen; app.ui.render(true); }));
     body.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
@@ -248,6 +290,19 @@ export class GlobeUI {
         ws.sendOut(g, 'dungeon', { id: -1, tile: dg.tile, name: dg.name, dungeon: dg.id }, heroes, {});
         app.setMode('local'); return;
       }
+      if (a === 'hunt' && k) {
+        const mon = (ws.monsters || []).find(m => m.id === +b.dataset.mid);
+        const heroes = k.members.filter(u => !u.isChild && !u.groupId && u.id !== k.smith && u.hp > u.maxHp * 0.6).sort((x, y) => ((y.chosen ? 99 : 0) + (y.level || 1) + (y.role === 'soldier' ? 2 : 0)) - ((x.chosen ? 99 : 0) + (x.level || 1) + (x.role === 'soldier' ? 2 : 0))).slice(0, 5);
+        if (!mon || heroes.length < 2) { app.ui.toast('Caçadores insuficientes (mínimo 2)'); return; }
+        ws.sendOut(g, 'hunt', { id: -1, tile: mon.tile, name: mon.name, monster: mon.id }, heroes, {});
+        app.setMode('local'); return;
+      }
+      if (a === 'ally' && f && lf) {
+        const r = ws.getRel(f, lf);
+        if (r < 35) { app.ui.toast(`${f.name} não confia em nós o bastante (relação ${Math.round(r)})`); return; }
+        if (Math.random() < (r - 25) / 50) makeAlliance(ws, f, lf); else { ws.addRel(f, lf, -5); g.log(`${f.name} recusou nossa proposta de aliança`, 'info'); }
+      }
+      if (a === 'unally' && f && lf) { breakAlliance(ws, f, lf, ' por nossa decisão'); ws.addRel(f, lf, -25); }
       if (a === 'war') ws.godWar(f);
       if (a === 'peace') ws.godPeace(f);
       if (a === 'raid') ws.godRaidNow(f);

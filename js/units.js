@@ -3,6 +3,7 @@ import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree
 import { rng, makeName, makeSurname, clamp } from './util.js';
 import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
+import { nemesisHit } from './legends.js';
 import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear, partInfo, partLabel, wearItem, recordKill, recordGuard, itemHist, unequip, MATERIALS } from './items.js';
 
 let NEXT_ID = 1;
@@ -424,8 +425,8 @@ export class Unit {
       if (this.has('agressivo')) dmg *= 1.15;
       if (this.isChild) dmg *= 0.3;
       if (this.blessed > 0) dmg *= 1.3;
-      if (this.chosen) dmg *= 2.4;
-    } else dmg = ANIMAL_STATS[this.species].dmg;
+      if (this.chosen) dmg *= 2.4 + (this.ascension || 0) * 0.4;
+    } else dmg = ANIMAL_STATS[this.species].dmg * (this.dmgMul || 1);
     dmg *= 0.75 + rng.next() * 0.5;
     // crítico
     let crit = false, blocked = false, evaded = false;
@@ -438,7 +439,8 @@ export class Unit {
       else if (rng.chance(evade)) { o.setAnim('evade', 320); dmg = 0; evaded = true; }
     }
     if (o.isPerson) { const od = stats(o); dmg /= 1 + od.def * 0.05 + (o.level || 1) * 0.01; }
-    if (o.chosen) dmg *= 0.4;
+    if (o.chosen) dmg *= 0.4 / (1 + (o.ascension || 0) * 0.15);
+    if (o.nemesis && !this.chosen) dmg *= 0.6;
     // efeitos
     const dx = o.x - this.x, dy = o.y - this.y, dd = Math.hypot(dx, dy) || 1;
     g.fx.slash(this.x, this.y - 16, Math.atan2(dy, dx), crit, this.pendingAnimName || 'slash');
@@ -463,7 +465,9 @@ export class Unit {
   damage(g, amt, by, cause) {
     if (this.dead) return;
     if (this.chosen && !by && cause !== 'divino') amt *= 0.2; // fome, fogo, doença quase não o afetam
+    if (this.nemesis && this.fleeing) amt = 0;
     this.hp -= amt;
+    if (this.nemesis && this.hp <= 0 && nemesisHit(g, this, by)) return;
     // proteção divina: o Escolhido escapa da morte (recarrega a cada 2 dias)
     if (this.hp <= 0 && this.chosen && cause !== 'divino' && g.tick - (this.wardT ?? -1e9) > DAY_TICKS * 2) {
       this.wardT = g.tick; this.hp = this.maxHp * 0.6;
@@ -497,8 +501,15 @@ export class Unit {
   }
 
   // ================= IA de animais =================
+  bossAI(g) {
+    if (this.job && this.job.type === 'fight' && g.unitById(this.job.target) && !g.unitById(this.job.target).dead) return;
+    const t = g.nearestColonist(this, TILE * 30) || g.units.find(o => !o.dead && o.isPerson && o.kingdom === g.colonyKid && !o.inside);
+    if (t) { this.setJob({ type: 'fight', target: t.id }, `Atacando ${t.name}`); return; }
+    if (!this.job) this.setJob({ type: 'wander', far: true }, 'Rondando');
+  }
   animalAI(g) {
     const sp = this.species;
+    if (this.boss && sp !== 'dragon') return this.bossAI(g);
     if (this.leader) {
       const lead = g.unitById(this.leader);
       if (!lead || lead.dead) { if (!this.job || this.job.type !== 'leave') this.setJob({ type: 'leave', angle: rng.next() * 6.28 }, 'Partindo'); }
