@@ -57,29 +57,141 @@ export function rollRarity(bonus = 0) {
   return 0;
 }
 
-// cria um item. o = { base, material, rarity, quality(0.8..1.3), crafter:{id,name}, forge, origin, date }
+// ---------- partes dos itens ----------
+// cada variante: n = nome, atk/def/hp = bônus, title = novo nome-base [m/f], adj = adjetivo [m, f], suf = sufixo,
+// min = habilidade mínima de ferraria, gold = custo extra em ouro, race = raça que prefere
+const PV = (n, o = {}) => ({ n, ...o });
+const HILT = {
+  slot: 'cabo', name: 'Empunhadura', vars: {
+    couro: PV('Couro'), madeira: PV('Madeira'), osso: PV('Osso', { race: 'orc', adj: ['Bárbaro', 'Bárbara'] }), ouro: PV('Fio de ouro', { adj: ['Nobre', 'Nobre'], gold: 1, min: 9 }),
+  },
+};
+const POMMEL = {
+  slot: 'pomo', name: 'Pomo', metal: true, vars: {
+    esfera: PV('Esfera'), disco: PV('Disco'), espinho: PV('Espinho', { atk: 0.5, race: 'orc' }), gema: PV('Gema', { hp: 4, gem: true, min: 10, gold: 1 }),
+  },
+};
+const GEMS = { rubi: ['Rubi', '#e0304a', 'do Rubi'], safira: ['Safira', '#3a78e8', 'da Safira'], esmeralda: ['Esmeralda', '#2fc86a', 'da Esmeralda'], ametista: ['Ametista', '#a05ae8', 'da Ametista'], topazio: ['Topázio', '#f0b030', 'do Topázio'] };
+export const PARTS = {
+  espada: [
+    { slot: 'lamina', name: 'Lâmina', metal: true, main: true, vars: {
+      reta: PV('Reta'), larga: PV('Larga', { atk: 1.5, title: ['Montante', 0], min: 6 }), curva: PV('Curva', { atk: 1, title: ['Cimitarra', 1], min: 4, race: 'elf' }),
+      serrilhada: PV('Serrilhada', { atk: 1.2, title: ['Espada Serrilhada', 1], min: 8, race: 'orc' }), runica: PV('Rúnica', { atk: 2.2, title: ['Lâmina Rúnica', 1], min: 12, gold: 1, glow: '#6ad8ff' }) } },
+    { slot: 'guarda', name: 'Guarda', metal: true, vars: {
+      cruzada: PV('Cruzada'), curva: PV('Curvada', { def: 0.5 }), asa: PV('Em asa', { def: 0.8, adj: ['Alado', 'Alada'], min: 7, race: 'elf' }), disco: PV('Em disco', { def: 1, min: 5 }) } },
+    HILT, POMMEL,
+  ],
+  machado: [
+    { slot: 'cabeca', name: 'Cabeça', metal: true, main: true, vars: {
+      barba: PV('Barbada'), dupla: PV('Dupla', { atk: 1.5, title: ['Machado Duplo', 0], min: 6, race: 'orc' }), meialua: PV('Meia-lua', { atk: 1, title: ['Bardiche', 0], min: 4 }) } },
+    { slot: 'cabo', name: 'Cabo', vars: { madeira: PV('Madeira'), ferro: PV('Ferro', { def: 0.4, min: 3 }), osso: PV('Osso', { race: 'orc', adj: ['Bárbaro', 'Bárbara'] }) } },
+    POMMEL,
+  ],
+  maca: [
+    { slot: 'cabeca', name: 'Cabeça', metal: true, main: true, vars: {
+      flangeada: PV('Flangeada', { title: ['Maça Flangeada', 1] }), cravejada: PV('Cravejada', { atk: 1, title: ["Estrela-d'alva", 1], min: 5, race: 'orc' }),
+      martelo: PV('Martelo', { atk: 1.5, title: ['Martelo de Guerra', 0], min: 7 }), bola: PV('Esfera') } },
+    { slot: 'cabo', name: 'Cabo', vars: { madeira: PV('Madeira'), ferro: PV('Ferro', { def: 0.4, min: 3 }), osso: PV('Osso', { race: 'orc' }) } },
+    POMMEL,
+  ],
+  escudo: null, broquel: null, paves: null,
+  gibao: null, cota: null, placas: null,
+  elmo: [
+    { slot: 'forma', name: 'Forma', metal: true, main: true, vars: { aberto: PV('Aberto'), fechado: PV('Fechado', { def: 0.8, title: ['Elmo Fechado', 0], min: 5 }) } },
+    { slot: 'adorno', name: 'Adorno', vars: {
+      nenhum: PV('Nenhum'), crista: PV('Crista', { adj: ['com Crista', 'com Crista'], min: 3 }), chifres: PV('Chifres', { atk: 0.3, adj: ['Chifrudo', 'Chifruda'], race: 'orc' }),
+      asas: PV('Asas', { def: 0.3, adj: ['Alado', 'Alada'], min: 8, race: 'elf' }), pluma: PV('Pluma', { adj: ['Emplumado', 'Emplumada'], min: 4 }) } },
+  ],
+  amuleto: null, anel: null,
+};
+const SHIELD_PARTS = [
+  { slot: 'borda', name: 'Borda', metal: true, vars: { simples: PV('Simples'), reforcada: PV('Reforçada', { def: 0.8, min: 4 }), dourada: PV('Dourada', { adj: ['Dourado', 'Dourado'], gold: 1, min: 8, mat: 'ouro' }) } },
+  { slot: 'umbo', name: 'Umbo', metal: true, vars: { nenhum: PV('Nenhum'), redondo: PV('Redondo', { def: 0.5 }), espinho: PV('Com espinho', { atk: 0.6, min: 5, race: 'orc' }) } },
+  { slot: 'emblema', name: 'Emblema', vars: { leao: PV('Leão', { suf: 'do Leão', race: 'human' }), aguia: PV('Águia', { suf: 'da Águia' }), estrela: PV('Estrela', { suf: 'da Estrela' }), arvore: PV('Árvore', { suf: 'da Árvore', race: 'elf' }), cranio: PV('Caveira', { suf: 'da Caveira', race: 'orc' }), lobo: PV('Lobo', { suf: 'do Lobo' }) } },
+];
+const ARMOR_PARTS = [
+  { slot: 'ombreiras', name: 'Ombreiras', metal: true, vars: { nenhuma: PV('Nenhuma'), simples: PV('Simples', { def: 0.6 }), grandes: PV('Grandes', { def: 1.2, min: 6 }), espinhos: PV('Com espinhos', { def: 0.8, atk: 0.5, adj: ['Espinhoso', 'Espinhosa'], min: 8, race: 'orc' }) } },
+  { slot: 'cinto', name: 'Cinto', vars: { couro: PV('Couro'), placa: PV('Placa', { def: 0.3 }), gema: PV('Fivela com gema', { hp: 5, gem: true, gold: 1, min: 10 }) } },
+  { slot: 'gola', name: 'Gola', vars: { nenhuma: PV('Nenhuma'), malha: PV('Malha', { def: 0.4 }), pele: PV('Pele', { hp: 3, adj: ['de Peles', 'de Peles'] }) } },
+];
+const JEWEL_PARTS = [
+  { slot: 'gema', name: 'Gema', main: true, vars: { rubi: PV('Rubi', { atk: 1.2, gemk: 'rubi' }), safira: PV('Safira', { def: 1.2, gemk: 'safira' }), esmeralda: PV('Esmeralda', { hp: 6, gemk: 'esmeralda' }), ametista: PV('Ametista', { atk: 0.6, def: 0.6, gemk: 'ametista' }), topazio: PV('Topázio', { hp: 3, atk: 0.6, gemk: 'topazio', min: 6 }) } },
+  { slot: 'engaste', name: 'Engaste', vars: { simples: PV('Simples'), filigrana: PV('Filigrana', { adj: ['Filigranado', 'Filigranado'], min: 8, race: 'elf' }) } },
+];
+for (const b of ['escudo', 'broquel', 'paves']) PARTS[b] = SHIELD_PARTS;
+for (const b of ['gibao', 'cota', 'placas']) PARTS[b] = ARMOR_PARTS;
+for (const b of ['amuleto', 'anel']) PARTS[b] = JEWEL_PARTS;
+const BASE_FEM = { espada: 1, maca: 1, cota: 1, placas: 1 };
+
+// escolhe partes conforme a habilidade do ferreiro, o ouro disponível e o gosto da raça
+export function pickParts(base, material, skill = 0, race = null, gold = 99) {
+  const defs = PARTS[base] || [];
+  const parts = [];
+  let goldUsed = 0;
+  for (const P of defs) {
+    const opts = Object.entries(P.vars).filter(([, v]) => (v.min || 0) <= skill && (!v.gold || goldUsed + v.gold <= gold));
+    const w = opts.map(([k, v]) => (v.race === race ? 3 : 1) * (v.min ? 1 + v.min / 10 : 1) * (k === 'nenhum' || k === 'nenhuma' ? 0.6 : 1));
+    let r = rng.next() * w.reduce((a, b) => a + b, 0), pick = opts[0];
+    for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) { pick = opts[i]; break; } }
+    const [k, v] = pick;
+    goldUsed += v.gold || 0;
+    const part = { slot: P.slot, v: k };
+    if (P.metal) part.m = v.mat || (P.main || P.slot === 'lamina' || P.slot === 'cabeca' || P.slot === 'forma' ? material : (rng.chance(0.3) && skill >= 6 ? rng.pick(['ouro', 'bronze', material]) : material));
+    if (v.gem || v.gemk) part.gem = v.gemk || rng.pick(Object.keys(GEMS));
+    parts.push(part);
+  }
+  return { parts, gold: goldUsed };
+}
+export function partInfo(base, part) { const P = (PARTS[base] || []).find(p => p.slot === part.slot); return P ? { def: P, v: P.vars[part.v] || {} } : null; }
+export function gemColor(g) { return (GEMS[g] || GEMS.rubi)[1]; }
+export function partLabel(base, part) {
+  const I = partInfo(base, part); if (!I) return '';
+  let t = I.v.n || part.v;
+  if (part.m && I.def.metal) t += ` de ${(MATERIALS[part.m] || {}).name || part.m}`;
+  if (part.gem && !I.v.gemk) t += ` (${GEMS[part.gem][0]})`;
+  return t;
+}
+// nome a partir das partes
+function partsName(base, material, parts) {
+  const B = BASES[base], M = MATERIALS[material] || MATERIALS.ferro;
+  let title = B.name, fem = !!BASE_FEM[base];
+  const adjs = []; let suf = '';
+  for (const p of parts) {
+    const I = partInfo(base, p); if (!I) continue;
+    if (I.v.title) { title = I.v.title[0]; fem = !!I.v.title[1]; }
+    if (I.v.adj) adjs.push(I.v.adj);
+    if (I.v.suf) suf = I.v.suf;
+    if (p.gem && I.def.main && B.jewel) suf = GEMS[p.gem][2];
+    else if (p.gem && !suf) suf = GEMS[p.gem][2];
+  }
+  const adj = adjs.length ? ' ' + adjs[adjs.length - 1][fem ? 1 : 0] : '';
+  const mat = B.soft && material === 'couro' ? 'Couro' : M.name;
+  return `${title} de ${mat}${adj}${suf ? ' ' + suf : ''}`;
+}
+
+// cria um item. o = { base, material, rarity, quality(0.8..1.3), parts?, crafter:{id,name}, forge, origin, date }
 export function makeItem(o) {
   const B = BASES[o.base], M = MATERIALS[o.material] || MATERIALS.ferro;
   const R = RARITY[o.rarity || 0];
   const q = o.quality ?? (0.85 + rng.next() * 0.3);
   const tierMul = 1 + (M.tier - 1) * 0.35;
   const k = tierMul * R.mul * q;
+  const parts = o.parts || pickParts(o.base, o.material, 4 + (o.rarity || 0) * 4 + M.tier).parts;
+  let ba = 0, bd = 0, bh = 0;
+  for (const p of parts) { const I = partInfo(o.base, p); if (I) { ba += I.v.atk || 0; bd += I.v.def || 0; bh += I.v.hp || 0; } }
   const it = {
-    id: NEXT_ITEM++, base: o.base, slot: B.slot, material: o.material, rarity: R.id, quality: Math.round(q * 100) / 100,
-    atk: Math.round(B.atk * k * 10) / 10, def: Math.round(B.def * k * 10) / 10, hp: Math.round(B.hp * k),
+    id: NEXT_ITEM++, base: o.base, slot: B.slot, material: o.material, rarity: R.id, quality: Math.round(q * 100) / 100, parts,
+    atk: Math.round((B.atk + ba) * k * 10) / 10, def: Math.round((B.def + bd) * k * 10) / 10, hp: Math.round((B.hp + bh) * k),
     crafter: o.crafter || null, forge: o.forge || null, origin: o.origin || null, date: o.date || null,
     flavor: rng.pick(FLAVOR),
   };
-  // nome
-  const matName = M.name;
-  let name = B.jewel ? `${B.name} de ${matName}` : B.soft && o.material === 'couro' ? `${B.name} de Couro` : `${B.name} de ${matName}`;
-  if (R.id === 2) name += ' ' + rng.pick(RARE_ADJ)[FEM.has(o.base) ? 1 : 0];
-  if (R.id >= 3) name = `${rng.pick(EPIC_PREFIX)} ${rng.pick(EPIC_SUFFIX)}`;
-  it.name = o.name || name;
-  it.typeName = B.jewel ? B.name : `${B.name} de ${matName}`;
-  it.value = Math.round((B.atk + B.def + B.hp / 3 + 2) * k * 3);
+  it.typeName = partsName(o.base, o.material, parts);
+  it.name = o.name || (R.id >= 3 ? `${rng.pick(EPIC_PREFIX)} ${rng.pick(EPIC_SUFFIX)}` : it.typeName);
+  it.value = Math.round((B.atk + B.def + B.hp / 3 + 2 + ba + bd + bh / 3) * k * 3);
   return it;
 }
+// itens antigos (sem partes) ganham partes padrão
+export function ensureParts(it) { if (it && !it.parts) { it.parts = pickParts(it.base, it.material, 2).parts; } return it; }
 export function itemPower(it) { return it ? it.atk * 1.2 + it.def + it.hp / 4 : 0; }
 
 // ---------- RPG ----------

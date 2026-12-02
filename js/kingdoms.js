@@ -1,7 +1,7 @@
 // Reinos, cidades e construções: economia, planejamento urbano, diplomacia e guerra.
 import { TILE, BUILDINGS, O, T, DAY_TICKS, isTree, isWater, RES_NAMES } from './config.js';
 import { rng, makePlace, makeKingdomName, KINGDOM_COLORS, clamp } from './util.js';
-import { makeItem, BASES, MATERIALS, itemPower, equipItem, stats, rollRarity, starterItem, SLOTS } from './items.js';
+import { makeItem, BASES, MATERIALS, itemPower, equipItem, stats, rollRarity, starterItem, SLOTS, pickParts, PARTS } from './items.js';
 
 let NEXT_BID = 1, NEXT_KID = 1;
 export function setIds(b, k) { NEXT_BID = b; NEXT_KID = k; }
@@ -326,12 +326,15 @@ export class Kingdom {
     const M = MATERIALS[material];
     const cost = { iron: M.iron * (slot === 'armor' ? 2 : 1), wood: 2, gold: M.gold || 0, food: BASES[base].soft ? 6 : 0 };
     for (const [r, v] of Object.entries(cost)) if ((s[r] || 0) < v) return null;
-    return { base, material, cost, slot };
+    // o ferreiro desenha a peça: escolhe cada parte conforme a habilidade e o ouro disponível
+    const pp = pickParts(base, material, skill, this.race, Math.max(0, (s.gold || 0) - cost.gold));
+    cost.gold += pp.gold;
+    return { base, material, cost, slot, parts: pp.parts };
   }
   forgeItem(g, smith, plan) {
     for (const [r, v] of Object.entries(plan.cost)) this.stock[r] -= v;
     const skill = smith.skills.forja || 0;
-    const it = makeItem({ base: plan.base, material: plan.material, rarity: rollRarity(skill / 10), quality: 0.8 + skill * 0.02 + rng.next() * 0.2, crafter: { id: smith.id, name: smith.fullName }, forge: this.name, date: g.dateShort() });
+    const it = makeItem({ base: plan.base, material: plan.material, parts: plan.parts, rarity: rollRarity(skill / 10), quality: 0.8 + skill * 0.02 + rng.next() * 0.2, crafter: { id: smith.id, name: smith.fullName }, forge: this.name, date: g.dateShort() });
     this.armory.push(it);
     this.forged++;
     smith.gainXp('forja', 0.25 + it.rarity * 0.2);

@@ -6,7 +6,7 @@ import { Kingdom, Building, setIds, getIds } from './kingdoms.js';
 import { Game, setTownId, getTownId, clearTimers } from './game.js';
 import { WorldSim } from './worldsim.js';
 import { rng } from './util.js';
-import { ensureRpg, syncGear, getItemId, setItemId } from './items.js';
+import { ensureRpg, syncGear, getItemId, setItemId, ensureParts } from './items.js';
 
 const KEY = 'vale-aurora-save-v2';
 
@@ -67,10 +67,11 @@ export function deserializeLocal(d, g) {
     Object.assign(u, ud);
     u.path = null; u.dest = -1; u.pendingHit = null;
     if (u.job) { u.job.stage = 0; u.job.dest = undefined; }
-    ensureRpg(u); if (u.equip && Object.keys(u.equip).length) syncGear(u); u.tool = null;
+    ensureRpg(u); for (const it of Object.values(u.equip || {})) ensureParts(it); for (const it of u.bag || []) ensureParts(it); if (u.equip && Object.keys(u.equip).length) syncGear(u); u.tool = null;
     if (shift) { for (const t of u.thoughts || []) t.until += shift; if (u.pregnant) u.pregnant += shift; u.lastAttackT += shift; u.groupId = null; if (u.raider || u.wf) { u.dead = true; u.left = true; u.deadT = 1e6; } }
     u._gref = g; g.units.push(u); g.unitMap.set(u.id, u);
   }
+  for (const k of g.kingdoms.values()) for (const it of k.armory || []) ensureParts(it);
   for (const k of g.kingdoms.values()) k.members = g.units.filter(u => !u.dead && u.kingdom === k.id && u.isPerson);
   return g;
 }

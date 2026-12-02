@@ -3,7 +3,7 @@ import { TILE, HT, FT, DAY_TICKS, YEAR_DAYS, O, T, RACES, SKILLS, TRAITS, isTree
 import { rng, makeName, makeSurname, clamp } from './util.js';
 import { ANIMS, animDuration } from './anims.js';
 import { findPath } from './path.js';
-import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear } from './items.js';
+import { ensureRpg, refreshMaxHp, addXp, stats, equipItem, makeItem, syncGear, partInfo, partLabel } from './items.js';
 
 let NEXT_ID = 1;
 export function setNextId(n) { NEXT_ID = n; }
@@ -569,22 +569,35 @@ function randomNear(g, u, r, region = true) {
 }
 
 export const JOBS = {
-  forge(u, g, j) { // ferreiro trabalhando na bigorna
+  forge(u, g, j) { // ferreiro trabalhando na bigorna, peça por peça
     const b = g.buildings.get(j.b), k = g.kingdoms.get(u.kingdom);
     if (!b || !b.done || !k) { u.tool = null; return true; }
-    if (j.stage === 0) { j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1; j.need = 260 / (1 + (u.skills.forja || 0) / 10); j.work = 0; }
+    if (j.stage === 0) {
+      j.spot = b.workSpot(g, u); if (j.spot < 0) return true; j.stage = 1;
+      const n = Math.max(1, (j.plan.parts || []).length);
+      j.need = 260 / (1 + (u.skills.forja || 0) / 10) / n * 1.3; j.work = 0; j.part = 0;
+    }
     if (j.stage === 1) { const r = u.walkTo(g, j.spot, false, true); if (r === 'fail') return true; if (r !== 'arrived') return false; j.stage = 2; }
     u.faceTo((b.x + 0.6) * TILE, (b.y + b.h) * TILE);
     u.tool = { weapon: 'mc01', wv: 3 };
+    const parts = j.plan.parts || [];
+    const cur = parts[j.part];
+    if (cur) { const I = partInfo(j.plan.base, cur); u.status = `Forjando: ${I ? I.def.name.toLowerCase() : 'peça'} ${I ? '(' + partLabel(j.plan.base, cur).toLowerCase() + ')' : ''}`; }
+    else u.status = 'Montando a peça';
     if (u.lock <= 0) { u.setAnim('chop', animDuration('chop')); g.fx.spark(u.x + (u.dir === 3 ? -12 : 12), u.y - 10); g.sound('hammer', u.x, u.y); }
     j.work += u.workMul();
     if (j.work >= j.need) {
+      j.work = 0; j.part++;
+      if (cur) g.fx.bubble(u, 'hammer');
+      if (j.part <= parts.length) return false;
       u.tool = null;
-      const plan = k.forgePlan(g, u);
-      if (plan) k.forgeItem(g, u, plan);
+      const plan = j.plan;
+      // confere se os materiais ainda existem antes de montar
+      for (const [r, v] of Object.entries(plan.cost)) if ((k.stock[r] || 0) < v) return true;
+      k.forgeItem(g, u, plan);
       return true;
     }
-    return ++j.t > 1500;
+    return ++j.t > 2400;
   },
   fetch_gear(u, g, j) { // vai até a ferraria/armazém e equipa o item
     const k = g.kingdoms.get(u.kingdom);

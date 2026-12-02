@@ -36,13 +36,13 @@ export function specFor(u, kingdomColor) {
     pants: look.outfit === 'fstr' ? '#4a3a2a' : '#5a4a3a',
   };
   const eq = u.equip || {};
-  if (eq.armor) spec.armor = { base: eq.armor.base, material: eq.armor.material };
-  if (eq.helmet) spec.helmet = { material: eq.helmet.material, style: race === 'elf' ? 'elf' : race === 'orc' ? 'orc' : null };
+  if (eq.armor) spec.armor = { base: eq.armor.base, material: eq.armor.material, parts: eq.armor.parts };
+  if (eq.helmet) spec.helmet = { material: eq.helmet.material, style: race === 'elf' ? 'elf' : null, parts: eq.helmet.parts };
   else if (u.race === 'bandit' || look.hat === 'pfht') spec.helmet = { material: 'couro', hood: true };
   if (u.tool && u.tool.weapon) spec.weapon = { base: SPRITE_BASE[u.tool.weapon] || 'maca', material: TIER_MAT[u.tool.wv || 1] || 'ferro', rarity: 0 };
-  else if (eq.weapon) spec.weapon = { base: eq.weapon.base, material: eq.weapon.material, rarity: eq.weapon.rarity };
+  else if (eq.weapon) spec.weapon = { base: eq.weapon.base, material: eq.weapon.material, rarity: eq.weapon.rarity, parts: eq.weapon.parts };
   else if (u.gear && u.gear.weapon) spec.weapon = { base: SPRITE_BASE[u.gear.weapon] || 'espada', material: TIER_MAT[u.gear.wv || 1] || 'ferro', rarity: 0 };
-  if (!u.tool && eq.shield) spec.shield = { base: eq.shield.base, material: eq.shield.material };
+  if (!u.tool && eq.shield) spec.shield = { base: eq.shield.base, material: eq.shield.material, parts: eq.shield.parts };
   if (kingdomColor && (u.role === 'soldier' || u.role === 'king') && spec.armor && spec.armor.base !== 'gibao') spec.tabard = kingdomColor;
   if (u.role === 'king') spec.crown = true;
   return spec;

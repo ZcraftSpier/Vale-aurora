@@ -1,7 +1,7 @@
 // Protótipo: personagens 3D com texturas em pixel art (estilo voxel).
 // Mostra a diferença entre raças e equipamentos. Gerado 100% por código.
 import * as THREE from './vendor/three.module.min.js';
-import { MATERIALS, RARITY } from './items.js';
+import { MATERIALS, RARITY, gemColor } from './items.js';
 
 // ---------------- texturas pixel ----------------
 const texCache = new Map();
@@ -98,7 +98,9 @@ function armorCols(a) {
 }
 function torsoTex(s, face) { // face: 'front' | 'back' | 'side' | 'top'
   const A = armorCols(s.armor);
+  const belt = s.armor && s.armor.parts ? (s.armor.parts.find(p => p.slot === 'cinto') || {}) : {};
   return ptex('t' + face + JSON.stringify([s.cloth, s.armor, s.tabard, s.race]), 8, 10, (px) => {
+    const buckle = belt.v === 'gema' ? gemColor(belt.gem) : '#d0a030';
     const c = clothCols(s);
     noiseFill(px, 8, 10, c, 3, 0.15);
     if (face === 'front') { px(3, 0, shade(s.skin, 0.9), 2, 2); px(0, 7, '#3b2414', 8, 1); px(3, 7, '#d0a030', 2, 1); }
@@ -107,7 +109,7 @@ function torsoTex(s, face) { // face: 'front' | 'back' | 'side' | 'top'
       if (A.kind === 'couro') {
         px(0, 1, A.base, 8, 9); px(0, 1, A.lt, 8, 1);
         for (let y = 2; y < 9; y += 2) px(face === 'front' ? 3 : 0, y, A.dk, face === 'front' ? 1 : 8, 1);
-        if (face === 'front') { px(4, 2, '#e8c080', 1, 6); px(0, 7, '#2a1a0e', 8, 1); px(3, 7, '#d0a030', 2, 1); }
+        if (face === 'front') { px(4, 2, '#e8c080', 1, 6); px(0, 7, '#2a1a0e', 8, 1); px(3, 7, buckle, 2, 1); }
       } else if (A.kind === 'cota') {
         for (let y = 0; y < 10; y++) for (let x = 0; x < 8; x++) px(x, y, (x + y) % 2 ? A.base : A.dk);
         px(0, 0, A.lt, 8, 1); px(0, 9, A.dk, 8, 1);
@@ -116,6 +118,7 @@ function torsoTex(s, face) { // face: 'front' | 'back' | 'side' | 'top'
         px(1, 0, A.lt, 2, 9); px(0, 4, A.dk, 8, 1); px(0, 7, A.dk, 8, 1); px(0, 9, shade(A.base, 0.45), 8, 1);
         if (face === 'front') { px(1, 1, '#ffffff'); px(6, 1, A.dk); px(6, 5, A.dk); px(1, 5, '#ffffff'); }
       }
+      if (face === 'front' && belt.v && A.kind !== 'couro') { px(0, 7, belt.v === 'placa' ? A.dk : '#3b2414', 8, 1); px(3, 7, buckle, 2, 1); }
       if (s.tabard && (A.kind === 'cota' || A.kind === 'placas') && (face === 'front' || face === 'back')) {
         px(2, 2, s.tabard, 4, 8); px(2, 2, shade(s.tabard, 1.25), 4, 1);
         if (face === 'front') { px(3, 4, '#f2c14e', 2, 2); px(3, 3, '#f2c14e'); }
@@ -162,47 +165,88 @@ function helmetTex(h, face) {
 }
 
 // ---------------- armas ----------------
+// textura de metal pixelada para um material
+function metalTex(m, w = 2, h = 2) { const M = MATERIALS[m] || MATERIALS.ferro; return ptex('mt' + m + w + 'x' + h, w, h, px => { px(0, 0, M.color, w, h); px(0, 0, M.light, Math.max(1, w >> 1), h); if (h > 2) px(w - 1, h - 1, shade(M.color, 0.6)); }); }
+function partOf(w, slot) { return (w.parts || []).find(p => p.slot === slot) || {}; }
+const WOOD = () => ptex('wood', 2, 8, px => { px(0, 0, '#6b4426', 2, 8); px(0, 2, '#4a2e18', 2, 1); px(0, 5, '#4a2e18', 2, 1); });
+const HANDLE = { madeira: () => WOOD(), couro: () => ptex('leathergrip', 2, 6, px => { px(0, 0, '#4a2e18', 2, 6); for (let y = 0; y < 6; y += 2) px(0, y, '#6b4426', 2, 1); }), osso: () => ptex('bone', 2, 4, px => { px(0, 0, '#e8e0c8', 2, 4); px(1, 1, '#b8a888', 1, 2); }), ouro: () => metalTex('ouro'), ferro: () => metalTex('ferro') };
+function gemMat(g) { const c = gemColor(g); return mat(ptex('gem' + c, 2, 2, px => { px(0, 0, c, 2, 2); px(0, 0, '#ffffff'); })); }
+function pommel(g, p, y) {
+  if (!p.v) return;
+  if (p.v === 'gema') { const b = box(0.08, 0.08, 0.08, gemMat(p.gem), false); b.position.y = y; g.add(b); const c = box(0.1, 0.03, 0.1, mat(metalTex(p.m || 'ouro')), false); c.position.y = y + 0.04; g.add(c); return; }
+  if (p.v === 'espinho') { const b = box(0.035, 0.12, 0.035, mat(metalTex(p.m || 'ferro')), false); b.position.y = y - 0.03; g.add(b); return; }
+  const b = p.v === 'disco' ? box(0.1, 0.035, 0.1, mat(metalTex(p.m || 'ferro')), false) : box(0.07, 0.07, 0.07, mat(metalTex(p.m || 'ferro')), false);
+  b.position.y = y; g.add(b);
+}
 function weaponMesh(w, kingdomColor) {
   const g = new THREE.Group();
-  const M = MATERIALS[w.material] || MATERIALS.ferro;
   const R = RARITY[w.rarity || 0];
   const glow = w.rarity >= 3;
   const em = glow ? new THREE.Color(R.color) : null;
-  const blade = ptex('bl' + w.material + w.base, 2, 12, px => { px(0, 0, M.light, 1, 12); px(1, 0, M.color, 1, 12); px(1, 11, shade(M.color, 0.6)); px(0, 0, '#ffffff'); });
-  const wood = ptex('wood', 2, 8, px => { px(0, 0, '#6b4426', 2, 8); px(0, 2, '#4a2e18', 2, 1); px(0, 5, '#4a2e18', 2, 1); });
-  const gold = ptex('gold', 2, 2, px => { px(0, 0, '#e0b030', 2, 2); px(0, 0, '#fff0a0'); });
-  const bm = mat(blade, glow ? { emissive: em, ei: 0.9 } : {});
+  const main = partOf(w, w.base === 'espada' ? 'lamina' : 'cabeca');
+  const bladeM = main.m || w.material;
+  const M = MATERIALS[bladeM] || MATERIALS.ferro;
+  const blade = ptex('bl' + bladeM, 2, 12, px => { px(0, 0, M.light, 1, 12); px(1, 0, M.color, 1, 12); px(1, 11, shade(M.color, 0.6)); px(0, 0, '#ffffff'); });
+  const bm = mat(blade, glow ? { emissive: em, ei: 0.9 } : main.v === 'runica' ? { emissive: new THREE.Color('#6ad8ff'), ei: 0.35 } : {});
+  const add = (m, x, y, z, rx = 0, rz = 0) => { m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz; g.add(m); return m; };
+  const hp = partOf(w, 'cabo');
+  const hm = mat((HANDLE[hp.v] || HANDLE.madeira)());
   if (w.base === 'espada') {
-    const b = box(0.06, 0.62, 0.12, bm); b.position.y = 0.42; g.add(b);
-    const guard = box(0.1, 0.05, 0.3, mat(gold)); guard.position.y = 0.1; g.add(guard);
-    const grip = box(0.06, 0.16, 0.06, mat(wood)); grip.position.y = 0; g.add(grip);
+    const gp = partOf(w, 'guarda');
+    const v = main.v || 'reta';
+    if (v === 'larga') add(box(0.06, 0.74, 0.17, bm), 0, 0.47, 0);
+    else if (v === 'curva') { for (let k = 0; k < 5; k++) add(box(0.06, 0.15, 0.12, bm), 0, 0.19 + k * 0.13, k * k * 0.012, -k * 0.09); }
+    else { add(box(0.06, 0.62, 0.12, bm), 0, 0.42, 0); if (v === 'serrilhada') for (let k = 0; k < 5; k++) add(box(0.05, 0.05, 0.05, bm, false), 0, 0.2 + k * 0.1, 0.075, 0.6); if (v === 'runica') for (let k = 0; k < 3; k++) add(box(0.07, 0.04, 0.04, mat(ptex('rune', 1, 1, px => px(0, 0, '#9ff0ff')), { emissive: new THREE.Color('#6ad8ff'), ei: 1 }), false), 0, 0.25 + k * 0.14, 0); }
+    const gm = mat(metalTex(gp.m || 'ouro'));
+    if (gp.v === 'curva') { add(box(0.07, 0.05, 0.16, gm), 0, 0.1, 0.07, -0.5); add(box(0.07, 0.05, 0.16, gm), 0, 0.1, -0.07, 0.5); }
+    else if (gp.v === 'asa') { add(box(0.06, 0.05, 0.2, gm), 0, 0.13, 0.1, -0.9); add(box(0.06, 0.05, 0.2, gm), 0, 0.13, -0.1, 0.9); add(box(0.08, 0.05, 0.08, gm), 0, 0.1, 0); }
+    else if (gp.v === 'disco') add(box(0.17, 0.04, 0.17, gm), 0, 0.1, 0);
+    else add(box(0.1, 0.05, 0.3, gm), 0, 0.1, 0);
+    add(box(0.06, 0.16, 0.06, hm), 0, 0, 0);
+    pommel(g, partOf(w, 'pomo'), -0.1);
   } else if (w.base === 'machado') {
-    const h = box(0.06, 0.75, 0.06, mat(wood)); h.position.y = 0.25; g.add(h);
-    const head = box(0.05, 0.22, 0.26, bm); head.position.set(0, 0.52, 0.12); g.add(head);
+    add(box(0.06, 0.75, 0.06, hm), 0, 0.25, 0);
+    const v = main.v || 'barba';
+    if (v === 'dupla') { add(box(0.05, 0.24, 0.22, bm), 0, 0.52, 0.12); add(box(0.05, 0.24, 0.22, bm), 0, 0.52, -0.12); }
+    else if (v === 'meialua') { add(box(0.05, 0.36, 0.12, bm), 0, 0.5, 0.15); add(box(0.05, 0.1, 0.1, bm), 0, 0.5, 0.06); }
+    else add(box(0.05, 0.22, 0.26, bm), 0, 0.52, 0.12);
+    pommel(g, partOf(w, 'pomo'), -0.14);
   } else {
-    const h = box(0.06, 0.6, 0.06, mat(wood)); h.position.y = 0.2; g.add(h);
-    const head = box(0.16, 0.16, 0.16, bm); head.position.y = 0.55; g.add(head);
-    for (const [x, y, z] of [[0.1, 0.55, 0], [-0.1, 0.55, 0], [0, 0.65, 0], [0, 0.55, 0.1], [0, 0.55, -0.1]]) { const sp = box(0.05, 0.05, 0.05, bm, false); sp.position.set(x, y, z); g.add(sp); }
+    add(box(0.06, 0.6, 0.06, hm), 0, 0.2, 0);
+    const v = main.v || 'bola';
+    if (v === 'martelo') add(box(0.14, 0.14, 0.34, bm), 0, 0.55, 0);
+    else if (v === 'flangeada') { add(box(0.12, 0.18, 0.12, bm), 0, 0.55, 0); for (const [x, z] of [[0.08, 0], [-0.08, 0], [0, 0.08], [0, -0.08]]) add(box(x ? 0.06 : 0.03, 0.16, z ? 0.06 : 0.03, bm, false), x, 0.55, z); }
+    else { add(box(0.16, 0.16, 0.16, bm), 0, 0.55, 0); if (v === 'cravejada') for (const [x, y, z] of [[0.1, 0.55, 0], [-0.1, 0.55, 0], [0, 0.65, 0], [0, 0.55, 0.1], [0, 0.55, -0.1], [0, 0.45, 0]]) add(box(0.05, 0.05, 0.05, bm, false), x, y, z); }
+    pommel(g, partOf(w, 'pomo'), -0.12);
   }
-  if (glow) {
-    const light = new THREE.PointLight(R.color, 0.8, 1.6); light.position.y = 0.45; g.add(light);
-    g.userData.glow = light;
-  }
+  if (glow) { const light = new THREE.PointLight(R.color, 0.8, 1.6); light.position.y = 0.45; g.add(light); g.userData.glow = light; }
   return g;
 }
+const EMBLEMS = {
+  leao: ['.##.', '####', '.##.', '#..#'], aguia: ['#..#', '####', '.##.', '.#..'], estrela: ['.#..', '####', '.##.', '#..#'],
+  arvore: ['.##.', '####', '.##.', '.#..'], cranio: ['.##.', '#..#', '.##.', '.##.'], lobo: ['#..#', '.##.', '####', '.##.'],
+};
 function shieldMesh(sh, kingdomColor) {
+  const rim = partOf(sh, 'borda'), boss = partOf(sh, 'umbo'), emb = partOf(sh, 'emblema');
   const M = MATERIALS[sh.material] || MATERIALS.ferro;
-  const front = ptex('shf' + sh.material + kingdomColor + sh.base, 8, 9, px => {
-    px(0, 0, shade(M.color, 0.6), 8, 9);
+  const RM = MATERIALS[rim.m || (rim.v === 'dourada' ? 'ouro' : sh.material)] || M;
+  const e = EMBLEMS[emb.v] || EMBLEMS.estrela;
+  const front = ptex('shf' + JSON.stringify([sh.material, kingdomColor, sh.base, rim, emb.v]), 8, 9, px => {
+    px(0, 0, shade(RM.color, 0.7), 8, 9);
     px(1, 1, kingdomColor, 6, 7); px(1, 1, shade(kingdomColor, 1.2), 6, 1);
-    px(3, 2, '#f2c14e', 2, 5); px(2, 3, '#f2c14e', 4, 1);
-    px(0, 0, M.light, 8, 1); px(1, 8, M.color, 6, 1);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (e[y][x] === '#') px(2 + x, 2 + y + 1, '#f2c14e');
+    px(0, 0, RM.light, 8, 1); px(1, 8, RM.color, 6, 1);
+    if (rim.v === 'reforcada') { px(0, 4, RM.light, 8, 1); px(0, 0, RM.light, 1, 9); px(7, 0, RM.color, 1, 9); }
   });
-  const side = ptex('shs' + sh.material, 2, 9, px => { px(0, 0, M.color, 2, 9); px(0, 0, M.light, 1, 9); });
+  const side = ptex('shs' + (rim.m || sh.material), 2, 9, px => { px(0, 0, RM.color, 2, 9); px(0, 0, RM.light, 1, 9); });
   const back = ptex('shb', 8, 9, px => { px(0, 0, '#5b3a20', 8, 9); px(0, 4, '#3b2414', 8, 1); });
   const ms = [mat(side), mat(side), mat(side), mat(side), mat(front), mat(back)];
   const w = sh.base === 'paves' ? 0.42 : sh.base === 'broquel' ? 0.34 : 0.38, h = sh.base === 'paves' ? 0.6 : sh.base === 'broquel' ? 0.34 : 0.46;
-  return box(w, h, 0.05, ms);
+  const g = new THREE.Group();
+  g.add(box(w, h, 0.05, ms));
+  if (boss.v === 'redondo' || boss.v === 'espinho') { const b = box(0.1, 0.1, 0.05, mat(metalTex(boss.m || sh.material)), false); b.position.z = 0.04; g.add(b); }
+  if (boss.v === 'espinho') { const b = box(0.04, 0.04, 0.12, mat(metalTex(boss.m || sh.material)), false); b.position.z = 0.1; g.add(b); }
+  return g;
 }
 
 // ---------------- personagem ----------------
@@ -231,6 +275,21 @@ export function makeCharacter(s) {
     const m = box(3 * U * sx, 10 * U * sy, 3 * U * sx, at); m.position.y = -4.5 * U * sy; piv.add(m);
     body.add(piv); arms.push(piv);
   }
+  // ombreiras e gola da armadura
+  const ap = s.armor && s.armor.parts ? s.armor.parts : [];
+  const sp = ap.find(p => p.slot === 'ombreiras') || {};
+  if (s.armor && sp.v && sp.v !== 'nenhuma') {
+    const big = sp.v === 'grandes' || sp.v === 'espinhos';
+    const smat = mat(metalTex(sp.m || s.armor.material, 2, 2));
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      const pad = box((big ? 4.6 : 3.8) * U * sx, (big ? 2.6 : 2) * U, (big ? 4.6 : 3.8) * U, smat);
+      pad.position.set(side * 0.3 * U, 0.6 * U, 0); arms[i].add(pad);
+      if (sp.v === 'espinhos') { const sk = box(0.8 * U, 2.5 * U, 0.8 * U, smat); sk.position.set(side * 0.8 * U, 2.6 * U, 0); arms[i].add(sk); }
+    }
+  }
+  const gola = ap.find(p => p.slot === 'gola') || {};
+  if (s.armor && gola.v === 'pele') { const fur = box(9 * U * sx, 2 * U, 6 * U * sx, mat(ptex('fur', 4, 2, px => { px(0, 0, '#b89a6a', 4, 2); px(1, 0, '#d8c09a'); px(3, 1, '#8a6a4a'); }))); fur.position.y = 19 * U * sy; body.add(fur); }
   // cabeça
   const head = new THREE.Group(); head.position.y = 19 * U * sy; body.add(head);
   const hm = box(8 * U, 8 * U, 8 * U, [mat(headSideTex(s, false)), mat(headSideTex(s, false)), mat(headTopTex(s)), mat(ptex('chin' + s.skin, 2, 2, px => px(0, 0, s.skin, 2, 2))), mat(faceTex(s)), mat(headSideTex(s, true))]);
@@ -244,7 +303,14 @@ export function makeCharacter(s) {
     const h = s.helmet;
     const hel = box(9.4 * U, 9.4 * U, 9.4 * U, [mat(helmetTex(h, 's')), mat(helmetTex(h, 's')), mat(helmetTex(h, 'top')), mat(helmetTex(h, 's')), mat(helmetTex(h, 'front'), { transparent: true }), mat(helmetTex(h, 'back'))]);
     hel.position.y = 4.3 * U; head.add(hel);
-    if (h.style === 'orc') { const hm2 = mat(ptex('horn', 2, 2, px => { px(0, 0, '#e8e0c8', 2, 2); px(1, 1, '#b8a888'); })); for (const side of [-1, 1]) { const ho = box(1.5 * U, 4 * U, 1.5 * U, hm2); ho.position.set(side * 5.5 * U, 9.5 * U, 0); ho.rotation.z = -side * 0.5; head.add(ho); } }
+    const ad = (h.parts || []).find(p => p.slot === 'adorno') || {};
+    const fm = (h.parts || []).find(p => p.slot === 'forma') || {};
+    if (fm.v === 'fechado') { const vis = box(8 * U, 3 * U, 0.6 * U, mat(ptex('visor' + h.material, 8, 3, px => { const M = MATERIALS[h.material] || MATERIALS.ferro; px(0, 0, M.color, 8, 3); px(1, 1, '#120e0a', 6, 1); px(0, 0, M.light, 8, 1); }))); vis.position.set(0, 4.6 * U, 4.75 * U); head.add(vis); }
+    const hornM = mat(ptex('horn', 2, 2, px => { px(0, 0, '#e8e0c8', 2, 2); px(1, 1, '#b8a888'); }));
+    if (ad.v === 'chifres' || (!ad.v && h.style === 'orc')) for (const side of [-1, 1]) { const ho = box(1.5 * U, 4 * U, 1.5 * U, hornM); ho.position.set(side * 5.5 * U, 9.5 * U, 0); ho.rotation.z = -side * 0.5; head.add(ho); }
+    if (ad.v === 'asas') { const wm = mat(ptex('wing', 4, 2, px => { px(0, 0, '#f4f4f0', 4, 2); px(0, 1, '#c8c8c0', 4, 1); })); for (const side of [-1, 1]) { const wi = box(0.6 * U, 4 * U, 3 * U, wm); wi.position.set(side * 5.2 * U, 7.5 * U, -0.5 * U); wi.rotation.z = -side * 0.55; head.add(wi); } }
+    if (ad.v === 'crista') { const cm = mat(ptex('crest', 2, 4, px => { px(0, 0, '#c0392b', 2, 4); px(0, 0, '#e85a4a', 1, 4); })); const c = box(1.2 * U, 2.5 * U, 8 * U, cm); c.position.set(0, 10 * U, 0); head.add(c); }
+    if (ad.v === 'pluma') { const pm = mat(ptex('plume', 2, 6, px => { px(0, 0, '#e8e8e0', 2, 6); px(0, 0, '#c0392b', 2, 2); })); const pl = box(1.2 * U, 6 * U, 1.2 * U, pm); pl.position.set(0, 11.5 * U, -2 * U); pl.rotation.x = -0.35; head.add(pl); }
   }
   if (s.crown) {
     const cm = mat(ptex('crown', 8, 3, px => { px(0, 1, '#e0a82a', 8, 2); px(0, 0, '#ffd23f'); px(3, 0, '#ffd23f', 2, 1); px(7, 0, '#ffd23f'); px(2, 2, '#d0302a'); px(5, 2, '#2e86de'); }));

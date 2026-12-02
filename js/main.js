@@ -152,7 +152,7 @@ class App {
     const foe = g.unitById(u.job?.target);
     const msg = `Combate! ${u.fullName} luta contra ${foe ? foe.fullName : 'um inimigo'}`;
     if (this.mode !== 'local') { this.ui.toast(msg, 'war', { pos: { x: u.x, y: u.y }, unitId: u.id }); return; }
-    if (this.speed > 1) this.ui.setSpeed(1);
+    if (this.speed > 1) { this.speedBeforeCombat = this.speed; this.ui.setSpeed(1); } else if (!cur) this.speedBeforeCombat = 0;
     this.focusAnim = null;
     this.ui.follow = u; this.combatFollow = u; this.combatIdle = 0;
     this.setCinema(true);
@@ -178,7 +178,11 @@ class App {
     this.punch = Math.max(0, (this.punch || 0) - dt / 400);
     this.minimapDirty = true;
   }
-  setCinema(on) { document.body.classList.toggle('cinema', !!on); }
+  setCinema(on) {
+    document.body.classList.toggle('cinema', !!on);
+    // fim do combate: volta à velocidade de antes (se o jogador não mudou nada durante a luta)
+    if (!on && this.speedBeforeCombat) { if (this.speed === 1) this.ui.setSpeed(this.speedBeforeCombat); this.speedBeforeCombat = 0; }
+  }
   inView(x, y) { const r = this.renderer, c = r.cam, W = r.cv.width / c.z / 2, H = r.cv.height / c.z / 2; return Math.abs(x - c.x) < W && Math.abs(y - c.y) < H; }
   onHit(e) {
     if (!this.combatFollow || this.mode !== 'local' || !this.inView(e.o.x, e.o.y)) return;

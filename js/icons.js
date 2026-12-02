@@ -2,7 +2,7 @@
 import { painter, ObjArt, BuildingArt, TileArt, AnimalArt, makeFlames, makeCrown, canvas } from './art.js';
 import { O, T, TILE } from './config.js';
 import { chars3d, specFor } from './chars3d.js';
-import { MATERIALS, RARITY } from './items.js';
+import { MATERIALS, RARITY, gemColor } from './items.js';
 
 const OUT = '#1a1410';
 const cache = new Map();
@@ -280,62 +280,107 @@ export function icon(name) {
 // ---------- ícones de itens ----------
 function darker(hex, f) { const n = parseInt(hex.slice(1), 16); return '#' + [16, 8, 0].map(sh => Math.round(((n >> sh) & 255) * f).toString(16).padStart(2, '0')).join(''); }
 export function itemIcon(it) {
-  const key = 'item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : '');
+  const P = slot => (it.parts || []).find(p => p.slot === slot) || {};
+  const key = 'item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : '') + JSON.stringify(it.parts || []);
   let c = cache.get(key);
   if (c) return c;
-  const M = MATERIALS[it.material] || MATERIALS.ferro;
+  const mc = m => MATERIALS[m] || MATERIALS[it.material] || MATERIALS.ferro;
+  const M = mc(it.material);
   const m = M.color, l = M.light, d = darker(M.color, 0.6);
-  const wood = '#6b4426', woodL = '#8a5a30', gem = it.rarity >= 3 ? '#ff4a6a' : it.rarity >= 2 ? '#4fa8ff' : '#62d36e';
+  const wood = '#6b4426', woodL = '#8a5a30';
   c = painter(16, 16, (px) => {
     const o = (x, y) => px(x, y, OUT);
+    const pom = (x, y) => { const pp = P('pomo'); if (pp.v === 'gema') { px(x, y, gemColor(pp.gem), 2, 2); px(x, y, '#ffffff'); } else if (pp.v === 'espinho') { px(x, y, mc(pp.m).color, 1, 3); } else px(x, y, mc(pp.m).color, 2, 2); };
     switch (it.base) {
-      case 'espada':
-        for (let k = 0; k < 9; k++) { px(5 + k, 10 - k, l); px(6 + k, 10 - k, m); px(6 + k, 11 - k, d); o(4 + k, 10 - k); o(7 + k, 11 - k); }
-        o(14, 1); o(15, 1);
-        px(2, 9, d, 6, 2); px(3, 9, '#e0b030', 4, 1); px(4, 11, d, 2, 2);
-        px(2, 12, wood, 2, 2); px(1, 14, '#e0b030', 2, 2); break;
-      case 'machado':
-        for (let k = 0; k < 11; k++) { px(3 + k, 13 - k, woodL); px(4 + k, 13 - k, wood); }
-        px(8, 2, m, 6, 6); px(8, 2, l, 6, 1); px(13, 2, l, 1, 6); px(7, 3, m, 1, 4); px(8, 7, d, 6, 1); o(8, 1); o(14, 4); o(7, 2); o(7, 7);
-        break;
-      case 'maca':
+      case 'espada': {
+        const bl = P('lamina'), BM = mc(bl.m), gd = P('guarda'), GM = mc(gd.m || 'ouro');
+        const curve = bl.v === 'curva', wide = bl.v === 'larga';
+        for (let k = 0; k < 9; k++) {
+          const cx = 5 + k + (curve && k > 4 ? 1 : 0), cy = 10 - k + (curve && k > 6 ? 1 : 0);
+          px(cx, cy, BM.light); px(cx + 1, cy, BM.color); px(cx + 1, cy + 1, darker(BM.color, 0.6)); if (wide) px(cx + 2, cy + 1, BM.color);
+          o(cx - 1, cy); o(cx + (wide ? 3 : 2), cy + 1);
+          if (bl.v === 'serrilhada' && k % 2) px(cx + 2, cy + 2, BM.light);
+          if (bl.v === 'runica' && k % 3 === 1) px(cx + 1, cy, '#7ff0ff');
+        }
+        if (gd.v === 'asa') { px(1, 7, GM.color, 2, 3); px(6, 12, GM.color, 3, 2); px(3, 9, GM.light, 4, 2); }
+        else if (gd.v === 'disco') { px(2, 8, GM.color, 5, 5); px(3, 9, GM.light, 2, 2); }
+        else if (gd.v === 'curva') { px(2, 8, GM.color, 2, 2); px(6, 12, GM.color, 2, 2); px(3, 9, GM.light, 4, 2); }
+        else { px(2, 9, GM.color, 6, 2); px(3, 9, GM.light, 4, 1); }
+        const hp = P('cabo'); px(3, 11, hp.v === 'ouro' ? '#e0b030' : hp.v === 'osso' ? '#e8e0c8' : wood, 2, 2);
+        pom(1, 13); break;
+      }
+      case 'machado': {
+        const hd = P('cabeca'), HM = mc(hd.m), hp = P('cabo');
+        const hc = hp.v === 'ferro' ? '#8f969e' : hp.v === 'osso' ? '#e8e0c8' : woodL;
+        for (let k = 0; k < 11; k++) { px(3 + k, 13 - k, hc); px(4 + k, 13 - k, hp.v === 'osso' ? '#b8a888' : wood); }
+        const head = (x0, w) => { px(x0, 2, HM.color, w, 6); px(x0, 2, HM.light, w, 1); px(x0, 7, darker(HM.color, 0.6), w, 1); };
+        if (hd.v === 'dupla') { head(9, 5); head(4, 4); }
+        else if (hd.v === 'meialua') { px(9, 0, HM.color, 5, 10); px(9, 0, HM.light, 1, 10); px(13, 1, HM.light, 1, 8); }
+        else head(8, 6);
+        pom(1, 13); break;
+      }
+      case 'maca': {
+        const hd = P('cabeca'), HM = mc(hd.m);
         for (let k = 0; k < 9; k++) { px(2 + k, 14 - k, woodL); px(3 + k, 14 - k, wood); }
-        px(9, 2, m, 5, 5); px(10, 3, l, 2, 1); px(9, 6, d, 5, 1);
-        px(11, 0, l, 1, 2); px(14, 3, l, 2, 1); px(11, 7, d, 1, 2); px(7, 4, d, 2, 1); break;
-      case 'broquel':
-        for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) { const r = x * x + y * y; if (r <= 36) px(8 + x, 8 + y, r > 25 ? d : r < 4 ? l : (x + y < 0 ? m : woodL)); else if (r <= 44) o(8 + x, 8 + y); }
+        if (hd.v === 'martelo') { px(7, 2, HM.color, 8, 4); px(7, 2, HM.light, 8, 1); px(7, 5, darker(HM.color, 0.6), 8, 1); }
+        else { px(9, 2, HM.color, 5, 5); px(10, 3, HM.light, 2, 1); px(9, 6, darker(HM.color, 0.6), 5, 1); if (hd.v === 'cravejada' || hd.v === 'flangeada') { px(11, 0, HM.light, 1, 2); px(14, 3, HM.light, 2, 1); px(11, 7, darker(HM.color, 0.6), 1, 2); px(7, 4, darker(HM.color, 0.6), 2, 1); } }
+        pom(1, 14); break;
+      }
+      case 'broquel': case 'escudo': case 'paves': {
+        const rim = P('borda'), RM = mc(rim.m || (rim.v === 'dourada' ? 'ouro' : it.material)), em = P('emblema'), boss = P('umbo');
+        const field = '#a83a2a', ec = '#f2c14e';
+        if (it.base === 'broquel') { for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) { const r = x * x + y * y; if (r <= 36) px(8 + x, 8 + y, r > 25 ? RM.color : field); else if (r <= 44) o(8 + x, 8 + y); } }
+        else if (it.base === 'paves') { px(3, 1, RM.color, 10, 14); px(4, 2, field, 8, 12); px(2, 1, OUT, 1, 14); px(13, 1, OUT, 1, 14); }
+        else for (let y = 1; y < 15; y++) { const hw = y < 9 ? 6 : 6 - (y - 8); for (let x = -hw; x <= hw; x++) px(8 + x, y, Math.abs(x) === hw || y === 1 ? RM.color : field); o(8 - hw - 1, y); o(8 + hw + 1, y); }
+        const EM = { leao: ['.##.', '####', '.##.', '#..#'], aguia: ['#..#', '####', '.##.', '.#..'], estrela: ['.#..', '####', '.##.', '#..#'], arvore: ['.##.', '####', '.##.', '.#..'], cranio: ['.##.', '#..#', '.##.', '.##.'], lobo: ['#..#', '.##.', '####', '.##.'] }[em.v] || ['.##.', '####', '####', '.##.'];
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (EM[y][x] === '#') px(6 + x, 5 + y, ec);
+        if (boss.v === 'redondo' || boss.v === 'espinho') { px(7, 10, mc(boss.m).light, 2, 2); }
         break;
-      case 'escudo':
-        for (let y = 1; y < 15; y++) { const hw = y < 9 ? 6 : 6 - (y - 8); for (let x = -hw; x <= hw; x++) px(8 + x, y, Math.abs(x) === hw || y === 1 ? d : x < 0 ? m : woodL); o(8 - hw - 1, y); o(8 + hw + 1, y); }
-        px(7, 3, l, 2, 9); px(4, 6, l, 8, 2); break;
-      case 'paves':
-        px(3, 1, d, 10, 14); px(4, 2, woodL, 8, 12); px(4, 2, m, 8, 2); px(4, 12, m, 8, 2); px(7, 4, l, 2, 8); px(2, 1, OUT, 1, 14); px(13, 1, OUT, 1, 14);
-        break;
+      }
       case 'gibao': case 'cota': case 'placas': {
         const base = it.base === 'gibao' ? '#8a5a30' : m, hl = it.base === 'gibao' ? '#b88050' : l, dk = it.base === 'gibao' ? '#5b3a20' : d;
+        const sp = P('ombreiras'), big = sp.v === 'grandes' || sp.v === 'espinhos', SM = mc(sp.m);
         px(3, 2, dk, 10, 2); px(1, 3, dk, 4, 4); px(11, 3, dk, 4, 4);
         px(4, 3, base, 8, 11); px(2, 4, base, 2, 3); px(12, 4, base, 2, 3); px(5, 3, hl, 2, 10);
         px(7, 2, OUT, 2, 3);
         if (it.base === 'cota') for (let y = 4; y < 14; y += 2) for (let x = 4 + (y % 4 ? 1 : 0); x < 12; x += 2) px(x, y, d);
-        if (it.base === 'placas') { px(4, 8, d, 8, 1); px(4, 11, d, 8, 1); px(0, 3, l, 3, 2); px(13, 3, l, 3, 2); }
-        if (it.base === 'gibao') { px(4, 8, '#3b2414', 8, 1); px(7, 9, '#e0b030', 2, 1); }
+        if (it.base === 'placas') { px(4, 8, d, 8, 1); px(4, 11, d, 8, 1); }
+        if (sp.v && sp.v !== 'nenhuma') { px(0, big ? 1 : 2, SM.color, big ? 5 : 4, big ? 4 : 3); px(11, big ? 1 : 2, SM.color, big ? 5 : 4, big ? 4 : 3); px(0, big ? 1 : 2, SM.light, big ? 5 : 4, 1); px(11, big ? 1 : 2, SM.light, big ? 5 : 4, 1); if (sp.v === 'espinhos') { px(1, 0, SM.light); px(14, 0, SM.light); } }
+        const ct = P('cinto'); px(4, 8, '#3b2414', 8, 1); px(7, 8, ct.v === 'gema' ? gemColor(ct.gem) : '#e0b030', 2, 1);
+        if (P('gola').v === 'pele') px(4, 2, '#d8c09a', 8, 2);
         px(4, 14, dk, 8, 1); break;
       }
-      case 'elmo':
-        for (let y = 2; y < 13; y++) { const hw = y < 5 ? y : 6; px(8 - hw, y, d, hw * 2, 1); px(9 - hw, y, m, hw * 2 - 2, 1); }
-        px(5, 4, l, 2, 6); px(3, 8, OUT, 10, 2); px(4, 8, '#1a1410', 8, 1); px(7, 7, d, 2, 5); px(7, 1, d, 2, 2); break;
-      case 'amuleto':
-        for (let k = 0; k < 6; k++) { px(3 + k, 1 + k, '#e0b030'); px(12 - k, 1 + k, '#e0b030'); }
-        px(5, 7, m, 6, 6); px(6, 8, gem, 4, 4); px(6, 8, '#ffffff', 1, 1); o(5, 13); o(10, 13); break;
-      case 'anel':
-        for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const r = x * x + y * y; if (r <= 16 && r >= 7) px(8 + x, 9 + y, y < 0 ? l : m); }
-        px(6, 2, gem, 4, 3); px(6, 2, '#ffffff', 1, 1); o(5, 2); o(10, 2); break;
+      case 'elmo': {
+        const fm = P('forma'), ad = P('adorno');
+        for (let y = 3; y < 13; y++) { const hw = y < 6 ? y - 1 : 6; px(8 - hw, y, d, hw * 2, 1); px(9 - hw, y, m, hw * 2 - 2, 1); }
+        px(5, 5, l, 2, 6);
+        if (fm.v === 'fechado') { px(4, 8, d, 8, 3); px(5, 9, '#120e0a', 6, 1); }
+        else { px(3, 9, OUT, 10, 2); px(4, 9, '#1a1410', 8, 1); px(7, 8, d, 2, 5); }
+        if (ad.v === 'chifres') { px(1, 2, '#e8e0c8', 2, 4); px(13, 2, '#e8e0c8', 2, 4); px(0, 1, '#e8e0c8'); px(15, 1, '#e8e0c8'); }
+        if (ad.v === 'asas') { px(0, 3, '#f4f4f0', 3, 5); px(13, 3, '#f4f4f0', 3, 5); px(0, 3, '#c8c8c0', 1, 5); px(15, 3, '#c8c8c0', 1, 5); }
+        if (ad.v === 'pluma') { px(7, 0, '#c0392b', 2, 3); px(8, 0, '#e8e8e0', 1, 2); }
+        if (ad.v === 'crista') px(6, 1, '#c0392b', 4, 2);
+        break;
+      }
+      case 'amuleto': case 'anel': {
+        const gm = P('gema'), gem = gm.gem ? gemColor(gm.gem) : '#62d36e', fil = P('engaste').v === 'filigrana';
+        if (it.base === 'amuleto') {
+          for (let k = 0; k < 6; k++) { px(3 + k, 1 + k, '#e0b030'); px(12 - k, 1 + k, '#e0b030'); }
+          px(5, 7, m, 6, 6); px(6, 8, gem, 4, 4); px(6, 8, '#ffffff', 1, 1); o(5, 13); o(10, 13);
+          if (fil) { px(4, 9, '#e0b030'); px(11, 9, '#e0b030'); px(7, 13, '#e0b030', 2, 1); }
+        } else {
+          for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const r = x * x + y * y; if (r <= 16 && r >= 7) px(8 + x, 9 + y, y < 0 ? l : m); }
+          px(6, 2, gem, 4, 3); px(6, 2, '#ffffff', 1, 1); o(5, 2); o(10, 2);
+          if (fil) { px(5, 5, '#e0b030'); px(10, 5, '#e0b030'); }
+        }
+        break;
+      }
     }
   });
   cache.set(key, c);
   return c;
 }
-export function itemIconURL(it) { const key = 'url:item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : ''); let u = urlCache.get(key); if (!u) { u = itemIcon(it).toDataURL(); urlCache.set(key, u); } return u; }
+export function itemIconURL(it) { const key = 'url:item:' + it.base + ':' + it.material + ':' + (it.rarity >= 3 ? 'g' : '') + JSON.stringify(it.parts || []); let u = urlCache.get(key); if (!u) { u = itemIcon(it).toDataURL(); urlCache.set(key, u); } return u; }
 export function iconURL(name) {
   let u = urlCache.get(name);
   if (!u) { u = icon(name).toDataURL(); urlCache.set(name, u); }

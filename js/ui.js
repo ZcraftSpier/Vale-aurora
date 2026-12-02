@@ -4,7 +4,7 @@ import { TILE, TRAITS, SKILLS, SKILL_LABEL, RACES, TILE_NAMES, OBJ_NAMES, RES_IC
 import { chars3d, specFor } from './chars3d.js';
 import { ANIMAL_NAMES } from './units.js';
 import { ico, iconURL, LOG_ICON, itemIconURL } from './icons.js';
-import { stats, xpNext, SLOT_NAME, RARITY, MATERIALS } from './items.js';
+import { stats, xpNext, SLOT_NAME, RARITY, MATERIALS, partInfo, partLabel } from './items.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -281,9 +281,10 @@ export class UI {
     const stars = Math.max(1, Math.min(5, Math.round((it.quality - 0.75) / 0.12)));
     return `<div class="tt" style="--rc:${R.color}">
       <div class="tt-head"><div class="tt-icon r${it.rarity}"><img src="${itemIconURL(it)}" alt=""></div>
-        <div><div class="tt-name">${esc(it.name)}</div><div class="tt-type">${esc(it.typeName)} • ${SLOT_NAME[it.slot]}</div><div class="tt-rar">${R.name}</div></div></div>
+        <div><div class="tt-name">${esc(it.name)}</div><div class="tt-type">${it.typeName && it.typeName !== it.name ? esc(it.typeName) + ' • ' : ''}${SLOT_NAME[it.slot]}</div><div class="tt-rar">${R.name}</div></div></div>
       <div class="tt-sep"></div>
       ${line('swords', it.atk, 'Ataque')}${line('shield', it.def, 'Defesa')}${line('heart', it.hp, 'Vida')}
+      ${(it.parts || []).length ? `<div class="tt-parts">${it.parts.map(p => { const I = partInfo(it.base, p); return I ? `<div><span>${esc(I.def.name)}</span><b>${esc(partLabel(it.base, p))}</b></div>` : ''; }).join('')}</div>` : ''}
       <div class="tt-q">Qualidade ${'<i class="on"></i>'.repeat(stars)}${'<i></i>'.repeat(5 - stars)}</div>
       <div class="tt-flavor">“${esc(it.flavor || '')}”</div>
       <div class="tt-sep"></div>
@@ -459,7 +460,7 @@ export class UI {
     $('#m-new').onclick = () => { this.closeModal(); a.showStart(true); };
     $('#m-sound').onchange = e => { a.game.sfx.enabled = e.target.checked; try { localStorage.setItem('va-sound', e.target.checked ? '1' : '0'); } catch (_) {} };
     $('#m-terr').onchange = e => { a.renderer.showTerritory = e.target.checked; a.game.world.markAllDirty(); };
-    $('#m-ccam').onchange = e => { try { localStorage.setItem('va-combatcam', e.target.checked ? '1' : '0'); } catch (_) {} if (!e.target.checked) { a.combatFollow = null; } };
+    $('#m-ccam').onchange = e => { try { localStorage.setItem('va-combatcam', e.target.checked ? '1' : '0'); } catch (_) {} if (!e.target.checked) { a.combatFollow = null; a.ui.follow = null; a.setCinema(false); } };
     $('#m-mini').onclick = () => { $('#minimap').classList.toggle('hidden'); this.app.minimapDirty = true; this.closeModal(); };
     $('#m-full').onclick = () => { const el = document.documentElement; if (!document.fullscreenElement) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); else document.exitFullscreen?.(); this.closeModal(); };
     $('#m-help').onclick = () => this.openHelp();
