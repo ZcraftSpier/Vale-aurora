@@ -390,10 +390,13 @@ export class Unit {
       this.setAnim(anim, animDuration(anim));
     }
     this.atkCd = this.isPerson ? 18 : this.species === 'dragon' ? 25 : 22;
-    this.pendingHit = { t: this.isPerson ? 5 : 3, target: o.id };
+    this.pendingHit = { t: this.isPerson ? 5 : 3, target: o.id, anim };
+    g.emit('swing', { u: this, anim });
+    if (this.isPerson) g.sound('whoosh', this.x, this.y);
   }
   _resolveHit(g) {
     const o = g.unitById(this.pendingHit.target);
+    this.pendingAnimName = this.pendingHit.anim;
     this.pendingHit = null;
     if (!o || o.dead || this.dead) return;
     if (!this.canReach(o)) return;
@@ -406,15 +409,30 @@ export class Unit {
       if (this.blessed > 0) dmg *= 1.3;
     } else dmg = ANIMAL_STATS[this.species].dmg;
     dmg *= 0.75 + rng.next() * 0.5;
+    // crítico
+    let crit = false, blocked = false, evaded = false;
+    if (this.isPerson && rng.chance(0.07 + (this.skills.combate || 0) * 0.006 + (this.has('agressivo') ? 0.05 : 0))) { crit = true; dmg *= 1.8; }
     // defesa
     if (o.isPerson && !o.lock) {
       const block = o.equip?.shield ? 0.18 + o.equip.shield.def * 0.012 : o.gear?.shield ? 0.2 : 0;
       const evade = 0.04 + o.skills.combate * 0.008;
-      if (rng.chance(block)) { o.setAnim('parry', 250); o.faceTo(this.x, this.y); g.fx.spark(o.x, o.y - 14); dmg *= 0.15; }
-      else if (rng.chance(evade)) { o.setAnim('evade', 250); dmg = 0; }
+      if (!crit && rng.chance(block)) { o.setAnim('parry', 300); o.faceTo(this.x, this.y); blocked = true; dmg *= 0.15; }
+      else if (rng.chance(evade)) { o.setAnim('evade', 320); dmg = 0; evaded = true; }
     }
     if (o.isPerson) { const od = stats(o); dmg /= 1 + od.def * 0.05 + (o.level || 1) * 0.01; }
+    // efeitos
+    const dx = o.x - this.x, dy = o.y - this.y, dd = Math.hypot(dx, dy) || 1;
+    g.fx.slash(this.x, this.y - 16, Math.atan2(dy, dx), crit, this.pendingAnimName || 'slash');
+    if (blocked) { g.fx.clang(o.x - dx / dd * 6, o.y - 16); g.fx.dmgText(o.x, o.y - 34, 'BLOQUEIO', '#9fd0ff'); g.sound('clash', o.x, o.y); }
+    else if (evaded) { g.fx.dust(o.x, o.y); g.fx.dmgText(o.x, o.y - 34, 'ESQUIVA', '#d8d0c0'); g.sound('whoosh', o.x, o.y); }
+    else if (dmg > 0) {
+      g.fx.impact(o.x, o.y - 15, dx / dd, dy / dd, crit, o.race === 'zombie' ? '#4a6a3a' : o.species === 'dragon' ? '#5a1010' : '#b01818');
+      g.fx.dmgNum(o.x, o.y - 32, dmg, crit);
+      o.kb = { x: dx / dd * (crit ? 9 : 5), y: dy / dd * (crit ? 9 : 5), t: g.tick }; o.hitAt = g.tick;
+      g.sound(crit ? 'crit' : o.equip?.armor && o.equip.armor.base !== 'gibao' ? 'clash' : 'hit', o.x, o.y);
+    }
     if (dmg > 0) o.damage(g, dmg, this, 'combate');
+    g.emit('hit', { a: this, o, dmg, crit, blocked, evaded, killed: o.dead });
     if (this.isPerson) this.gainXp('combate', 0.04);
   }
   damage(g, amt, by, cause) {
@@ -422,7 +440,7 @@ export class Unit {
     this.hp -= amt;
     if (by) {
       this.lastAttacker = by.id; this.lastAttackT = g.tick;
-      if (amt >= 1) { g.fx.blood(this.x, this.y - 12, this.race === 'zombie' ? '#4a6a3a' : '#a01818'); if (this.isPerson && !this.lock) this.setAnim('hit', 200); }
+      if (amt >= 1) { if (cause !== 'combate') g.fx.blood(this.x, this.y - 12, this.race === 'zombie' ? '#4a6a3a' : '#a01818'); if (this.isPerson && !this.lock) this.setAnim('hit', 260); }
       // revide
       if (!this.job || (this.job.type !== 'fight' && this.job.type !== 'flee')) {
         if (this.isPerson && (this.isChild || this.has('covarde'))) this.startFlee(g, by.x, by.y);
@@ -440,6 +458,7 @@ export class Unit {
     if (this.isPerson) { this.setAnim('dead'); } else this.frame = 0;
     if (killer) { killer.kills++; if (killer.isPerson) { killer.gainXp('combate', 0.3); addXp(killer, 20 + (this.level || 1) * 6 + (this.species === 'dragon' ? 800 : 0), g); } }
     g.onDeath(this, cause, killer);
+    g.emit('kill', { u: this, killer, cause });
   }
 
   // ================= IA de animais =================

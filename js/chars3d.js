@@ -49,35 +49,79 @@ export function specFor(u, kingdomColor) {
 }
 
 // ---------- poses ----------
+const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+const out = x => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+function bounce(x) { x = Math.min(1, Math.max(0, x)); if (x < 0.6) return (x / 0.6) ** 2; const b = (x - 0.6) / 0.4; return 1 - Math.sin(b * Math.PI) * 0.18 * (1 - b); }
+// fases de um golpe: preparação -> impacto -> continuação
+function phases(a, w = 0.42, s = 0.6) { return { wind: ease(a / w), strike: ease((a - w) / (s - w)), rec: ease((a - s) / (1 - s)) }; }
+
 function pose(m, u, t) {
   const d = m.userData;
   const anim = u.anim || 'idle', at = (u.animT || 0) / 1000;
   const L = d.legs, A = d.arms;
-  let lx = 0, rx = 0, alx = 0, arx = 0, by = 0, bodyRot = 0, lay = 0, headY = 0, lean = 0;
-  const walk = (f, amp) => { const p = at * f; const s = Math.sin(p) * amp; lx = s; rx = -s; alx = -s * 0.8; arx = s * 0.8; by = Math.abs(Math.sin(p)) * 0.03 * amp; };
-  const swing = (name) => { const dur = animDuration(name) / 1000; const a = Math.min(1, (at % dur) / dur); return a < 0.4 ? -2.5 * (a / 0.4) : a < 0.6 ? -2.5 + 3.7 * ((a - 0.4) / 0.2) : 1.2 * (1 - (a - 0.6) / 0.4); };
+  let lx = 0, rx = 0, alx = 0, arx = 0, alz = 0, arz = 0, by = 0, twist = 0, lay = 0, headY = 0, headX = 0, lean = 0, side = 0;
+  let lunge = 0, spin = 0;
+  const walk = (f, amp) => { const p = at * f; const sn = Math.sin(p) * amp; lx = sn; rx = -sn; alx = -sn * 0.8; arx = sn * 0.8; by = Math.abs(Math.sin(p)) * 0.035 * amp; };
+  const prog = name => { const dur = animDuration(name) / 1000; return Math.min(1, at / dur); };
+  const guard = () => { alx = d.shield ? -1.0 : -0.6; alz = d.shield ? 0.35 : 0.1; arx = -0.55; arz = -0.15; };
   switch (anim) {
     case 'walk': walk(11, 0.75); break;
-    case 'run': walk(16, 1.05); lean = 0.18; break;
-    case 'cmove': walk(9, 0.45); alx = -0.9; arx = -0.6; break;
-    case 'cidle': case 'draw': lx = 0.3; rx = -0.25; alx = -0.9; arx = -0.5 + Math.sin(at * 3) * 0.08; by = Math.sin(at * 3) * 0.01; break;
-    case 'slash': case 'slash2': case 'chop': arx = swing(anim); alx = d.shield ? -0.9 : -0.3; lx = 0.35; rx = -0.25; bodyRot = Math.sin((at % (animDuration(anim) / 1000)) / (animDuration(anim) / 1000) * Math.PI * 2) * 0.18; break;
-    case 'thrust': { const dur = animDuration(anim) / 1000, a = (at % dur) / dur; arx = a < 0.4 ? -0.6 : -1.6; lean = a < 0.4 ? 0 : 0.15; lx = 0.4; rx = -0.3; alx = -0.6; break; }
-    case 'bash': { const dur = animDuration(anim) / 1000, a = (at % dur) / dur; alx = a < 0.4 ? -0.5 : -1.5; lean = a < 0.4 ? 0 : 0.2; arx = -0.3; lx = 0.4; rx = -0.3; break; }
+    case 'run': walk(16, 1.05); lean = 0.22; alx -= 0.3; arx -= 0.3; break;
+    case 'cmove': { const p = at * 10; lx = Math.sin(p) * 0.35; rx = -Math.sin(p) * 0.35; guard(); by = Math.abs(Math.sin(p)) * 0.025; lean = 0.12; twist = Math.sin(p * 0.5) * 0.08; break; }
+    case 'cidle': case 'draw': guard(); lx = 0.35; rx = -0.3; by = Math.abs(Math.sin(at * 7)) * 0.02; twist = 0.18 + Math.sin(at * 3.5) * 0.06; lean = 0.08; arx += Math.sin(at * 3.5) * 0.12; break;
+    case 'slash': case 'chop': { // golpe de cima para baixo
+      const a = prog(anim), P = phases(a, anim === 'chop' ? 0.5 : 0.42, anim === 'chop' ? 0.66 : 0.58);
+      arx = -0.4 - 2.6 * P.wind + 3.9 * P.strike - 0.9 * P.rec;
+      arz = -0.25 * P.wind + 0.25 * P.strike;
+      twist = 0.4 * P.wind - 0.75 * P.strike + 0.35 * P.rec;
+      lean = -0.08 * P.wind + 0.32 * P.strike - 0.24 * P.rec;
+      by = -0.03 * P.wind + 0.03 * P.strike;
+      lunge = anim === 'chop' ? 0 : 7 * P.strike * (1 - P.rec * 0.85);
+      lx = 0.45 * P.strike; rx = -0.35 * P.strike; alx = d.shield ? -0.9 : -0.3 + 0.4 * P.strike; alz = 0.3;
+      headX = 0.15 * P.strike;
+      break;
+    }
+    case 'slash2': { // corte horizontal
+      const a = prog(anim), P = phases(a, 0.4, 0.6);
+      arx = -1.45; arz = 1.3 * P.wind - 2.5 * P.strike + 1.0 * P.rec;
+      twist = 0.7 * P.wind - 1.25 * P.strike + 0.55 * P.rec;
+      lean = 0.18 * P.strike - 0.12 * P.rec; lunge = 6 * P.strike * (1 - P.rec * 0.8);
+      lx = 0.4 * P.strike; rx = -0.3; alx = -0.6; alz = 0.4;
+      break;
+    }
+    case 'thrust': { // estocada
+      const a = prog(anim), P = phases(a, 0.45, 0.6);
+      arx = -0.6 + 0.5 * P.wind - 1.45 * P.strike + 0.7 * P.rec;
+      lean = -0.12 * P.wind + 0.42 * P.strike - 0.3 * P.rec;
+      twist = 0.3 * P.wind - 0.35 * P.strike;
+      lunge = 10 * P.strike * (1 - P.rec * 0.9);
+      lx = 0.6 * P.strike; rx = -0.5 * P.strike; alx = -0.7; alz = 0.3;
+      break;
+    }
+    case 'bash': { // golpe de escudo
+      const a = prog(anim), P = phases(a, 0.4, 0.58);
+      alx = -0.6 + 0.4 * P.wind - 1.2 * P.strike + 0.6 * P.rec; alz = 0.5 - 0.4 * P.strike;
+      twist = -0.4 * P.wind + 0.6 * P.strike - 0.2 * P.rec;
+      lean = 0.38 * P.strike - 0.28 * P.rec; lunge = 9 * P.strike * (1 - P.rec * 0.9);
+      arx = -0.4; lx = 0.5 * P.strike; rx = -0.4;
+      break;
+    }
     case 'push': case 'pull': { const p = Math.sin(at * (anim === 'push' ? 8 : 6)); alx = -1.2 + p * 0.35; arx = -1.2 - p * 0.35; lean = 0.2 + p * 0.05; lx = 0.25; rx = -0.15; break; }
     case 'jump': { const p = Math.abs(Math.sin(at * 6)); by = p * 0.35; alx = -2.6 * p; arx = -2.6 * p; break; }
-    case 'hit': lean = -0.3; alx = 0.4; arx = 0.4; break;
-    case 'parry': arx = -2.2; alx = -1.2; lean = -0.1; break;
-    case 'evade': lean = -0.25; bodyRot = 0.5; lx = -0.4; rx = 0.4; break;
+    case 'hit': { const k = 1 - out(at / 0.26); lean = -0.5 * k; headX = -0.4 * k; alz = -0.6 * k; arz = 0.6 * k; alx = -0.3 * k; arx = -0.3 * k; by = 0.05 * k; break; }
+    case 'parry': { const k = out(at / 0.12); guard(); arx = -2.3 * k; arz = -0.9 * k; alx = -1.55 * k; alz = 0.15; lean = -0.2 * k; lunge = -4 * k; lx = -0.3 * k; rx = 0.35 * k; break; }
+    case 'evade': { const k = Math.sin(Math.min(1, at / 0.32) * Math.PI); side = 8 * k; twist = 0.8 * k; lean = -0.15 * k; by = 0.12 * k; lx = -0.5 * k; rx = 0.5 * k; alz = -0.5 * k; arz = 0.5 * k; break; }
     case 'sleep': lay = 1; break;
-    case 'dead': lay = Math.min(1, at / 0.3); alx = 0.3; arx = -0.2; break;
+    case 'dead': { const p = at / 0.6; lay = bounce(p); spin = (1 - out(p)) * 0.9; alz = -0.9 * out(p); arz = 0.9 * out(p); lx = 0.3 * out(p); rx = -0.2 * out(p); headX = -0.3 * out(p); break; }
     default: by = Math.sin(t * 2 + d.phase) * 0.008; alx = Math.sin(t * 2 + d.phase) * 0.04; arx = -alx; headY = Math.sin(t * 0.6 + d.phase) * 0.3;
   }
-  L[0].rotation.x = lx; L[1].rotation.x = rx; A[0].rotation.x = alx; A[1].rotation.x = arx;
+  L[0].rotation.x = lx; L[1].rotation.x = rx;
+  A[0].rotation.x = alx; A[1].rotation.x = arx; A[0].rotation.z = alz; A[1].rotation.z = arz;
   d.body.position.y = by + lay * 0.12;
-  d.body.rotation.set(-lay * Math.PI / 2 + lean, bodyRot, 0);
-  d.head.rotation.y = headY;
+  d.body.rotation.set(-lay * Math.PI / 2 + lean, twist + spin, 0);
+  d.head.rotation.set(headX, headY, 0);
   if (d.weapon && d.weapon.userData.glow) d.weapon.userData.glow.intensity = 0.6 + Math.sin(t * 4) * 0.3;
+  d.lunge = lunge; d.side = side;
 }
 const DIR_YAW = [0, Math.PI, Math.PI / 2, -Math.PI / 2];
 
@@ -148,6 +192,15 @@ export class Chars3D {
       m.userData.yaw += dy * 0.3;
       m.rotation.y = m.userData.yaw;
       pose(m, u, t);
+      // avanço do golpe / esquiva lateral / empurrão ao ser atingido
+      const yaw = m.userData.yaw, d = m.userData;
+      let ox = Math.sin(yaw) * d.lunge + Math.cos(yaw) * d.side, oy = Math.cos(yaw) * d.lunge - Math.sin(yaw) * d.side;
+      const tick = u._gref ? u._gref.tick : 0;
+      if (u.kb) { const k = Math.max(0, 1 - (tick - u.kb.t) / 7); ox += u.kb.x * Math.sin(k * Math.PI * 0.5 + 0.2) * k; oy += u.kb.y * Math.sin(k * Math.PI * 0.5 + 0.2) * k; }
+      m.position.set(u.x + ox, 0, (u.y + oy) / SIN);
+      // "amassa" no impacto
+      const hk = u.hitAt !== undefined ? Math.max(0, 1 - (tick - u.hitAt) / 5) : 0;
+      if (hk > 0) m.scale.set(s * (1 + 0.12 * hk), s * (1 - 0.12 * hk), s * (1 + 0.12 * hk));
     }
     // descarta modelos esquecidos
     if (this.frame % 120 === 0) for (const [id, e] of this.models) if (this.frame - e.used > 600) { this.scene.remove(e.m); this.models.delete(id); }

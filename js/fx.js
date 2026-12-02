@@ -1,6 +1,8 @@
 // Partículas, balões de fala e efeitos visuais; sons sintetizados (WebAudio).
 import { rng } from './util.js';
 
+function shadeHex(hex, f) { const n = parseInt(hex.slice(1), 16); return '#' + [16, 8, 0].map(sh => Math.round(((n >> sh) & 255) * f).toString(16).padStart(2, '0')).join(''); }
+
 export class FX {
   constructor() { this.p = []; this.bolts = []; this.booms = []; }
   add(o) { if (this.p.length < 1500) this.p.push(o); }
@@ -23,12 +25,26 @@ export class FX {
   boom(x, y, r) { this.booms.push({ x, y, r, life: 30, max: 30 }); for (let k = 0; k < 40; k++) { const a = rng.next() * 6.28, s = rng.range(0.5, 3); this.add({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, g: 0.05, life: 40, max: 40, c: rng.pick(['#ffe680', '#ffb02e', '#e8541c', '#5a4a40']), s: rng.range(1.5, 3.5), glow: true }); } }
   arrow(x1, y1, x2, y2) { this.add({ x: x1, y: y1, vx: (x2 - x1) / 4, vy: (y2 - y1) / 4, g: 0, life: 4, max: 4, c: '#e8d8b0', s: 2, arrow: true }); }
   levelUp(u) { this.floatText(u.x, u.y - 40, 'NÍVEL ' + u.level + '!', '#ffe14a'); for (let k = 0; k < 14; k++) this.add({ x: u.x + rng.range(-10, 10), y: u.y - rng.range(0, 34), vx: rng.range(-0.3, 0.3), vy: -rng.range(0.4, 1.1), g: 0, life: 45, max: 45, c: rng.pick(['#ffe14a', '#fff6c0', '#ffb233']), s: 2, glow: true }); }
+  // ---------- combate ----------
+  slash(x, y, ang, crit, anim) { this.add({ arc: true, x, y, ang, crit, thrust: anim === 'thrust', life: crit ? 11 : 8, max: crit ? 11 : 8 }); }
+  impact(x, y, nx, ny, crit, blood) {
+    this.add({ ring: true, x, y, r: crit ? 16 : 10, c: crit ? '#ffe680' : '#ffffff', life: crit ? 12 : 8, max: crit ? 12 : 8 });
+    for (let k = 0; k < (crit ? 14 : 8); k++) { const a = Math.atan2(ny, nx) + rng.range(-0.7, 0.7), sp = rng.range(1.5, crit ? 4.5 : 3); this.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1, g: 0.18, life: rng.int(14, 24), max: 24, c: rng.chance(0.75) ? blood : shadeHex(blood, 0.6), s: rng.range(1.5, 3), blood: true }); }
+    for (let k = 0; k < (crit ? 8 : 4); k++) this.add({ x, y, vx: rng.range(-2.5, 2.5), vy: rng.range(-2.5, 1), g: 0.06, life: 9, max: 9, c: rng.chance(0.5) ? '#fff6b0' : '#ffffff', s: 1.6, glow: true });
+  }
+  clang(x, y) {
+    this.add({ ring: true, x, y, r: 12, c: '#bfe0ff', life: 9, max: 9 });
+    for (let k = 0; k < 14; k++) { const a = rng.next() * 6.28, sp = rng.range(1.5, 4); this.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.8, g: 0.1, life: rng.int(8, 16), max: 16, c: rng.pick(['#fff6b0', '#ffd23f', '#ffffff']), s: 1.5, glow: true }); }
+  }
+  dust(x, y, n = 6) { for (let k = 0; k < n; k++) this.add({ x: x + rng.range(-8, 8), y: y - 2, vx: rng.range(-0.8, 0.8), vy: -rng.range(0.1, 0.5), g: 0, life: 28, max: 28, c: '#c8b898', s: 3, smoke: true }); }
+  dmgNum(x, y, dmg, crit) { this.add({ num: true, x: x + rng.range(-6, 6), y, vx: rng.range(-0.3, 0.3), vy: -1.6, g: 0.06, life: 46, max: 46, text: String(Math.max(1, Math.round(dmg))), crit }); }
+  dmgText(x, y, text, c) { this.add({ num: true, x, y, vx: 0, vy: -1.1, g: 0.04, life: 40, max: 40, text, label: true, c }); }
   heal(x, y) { for (let k = 0; k < 8; k++) this.add({ x: x + rng.range(-8, 8), y: y - rng.range(0, 20), vx: 0, vy: -0.5, g: 0, life: 40, max: 40, c: rng.pick(['#fff6b0', '#9ef7a8', '#ffffff']), s: 1.5, glow: true }); }
   update() {
     for (const p of this.p) {
       p.life--;
       if (p.u) continue;
-      p.x += p.vx; p.y += p.vy; p.vy += p.g;
+      p.x += p.vx || 0; p.y += p.vy || 0; p.vy = (p.vy || 0) + (p.g || 0); if (p.num) p.vx *= 0.92;
       if (p.smoke) { p.s += 0.04; }
     }
     this.p = this.p.filter(p => p.life > 0 && (!p.u || !p.u.dead));
@@ -78,6 +94,9 @@ export class Sfx {
       case 'fire': this.noise(0.3, 600, 0.5, 0.08 * v); break;
       case 'magic': this.tone(660, 0.25, 'sine', 0.08 * v, 400); this.tone(990, 0.3, 'sine', 0.05 * v, 300); break;
       case 'spawn': this.tone(440, 0.12, 'triangle', 0.08 * v, 220); break;
+      case 'whoosh': this.noise(0.18, 1400, 0.7, 0.14 * v, 'bandpass'); break;
+      case 'crit': this.noise(0.12, 500, 1, 0.45 * v); this.tone(160, 0.25, 'square', 0.08 * v, -90); this.tone(2200, 0.15, 'triangle', 0.05 * v); break;
+      case 'thud': this.noise(0.45, 140, 0.8, 0.7 * v, 'lowpass'); this.tone(70, 0.4, 'sine', 0.2 * v, -30); break;
       case 'click': this.tone(900, 0.04, 'square', 0.03 * v); break;
       case 'horn': this.tone(196, 0.7, 'sawtooth', 0.06 * v, 20); this.tone(294, 0.7, 'sawtooth', 0.04 * v, 10); break;
       case 'bell': this.tone(880, 1.0, 'sine', 0.08 * v); this.tone(1320, 0.8, 'sine', 0.03 * v); break;

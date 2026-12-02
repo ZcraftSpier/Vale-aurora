@@ -363,6 +363,39 @@ export class Renderer {
         continue;
       }
       if (tiny && !p.glow) continue;
+      if (p.arc) { // rastro do golpe em meia-lua
+        const k = p.life / p.max, sx = p.x * z + offX, sy = p.y * z + offY;
+        const R = (p.thrust ? 16 : 20) * z * (1.15 - k * 0.3);
+        const col = p.crit ? '255,210,90' : '255,255,255';
+        ctx.lineCap = 'butt';
+        if (p.thrust) {
+          ctx.strokeStyle = `rgba(${col},${k * 0.9})`; ctx.lineWidth = 3 * z * k;
+          ctx.beginPath(); ctx.moveTo(sx + Math.cos(p.ang) * 4 * z, sy + Math.sin(p.ang) * 4 * z); ctx.lineTo(sx + Math.cos(p.ang) * R * 1.6, sy + Math.sin(p.ang) * R * 1.6); ctx.stroke();
+        } else for (let w = 0; w < 3; w++) {
+          ctx.strokeStyle = `rgba(${col},${k * (0.9 - w * 0.28)})`;
+          ctx.lineWidth = Math.max(1, (4 - w * 1.2) * z * k);
+          ctx.beginPath(); ctx.arc(sx, sy, R - w * 2.5 * z, p.ang - 1.25 + (1 - k) * 0.5, p.ang + 1.25 - (1 - k) * 0.2); ctx.stroke();
+        }
+        continue;
+      }
+      if (p.ring) {
+        const k = p.life / p.max, sx = p.x * z + offX, sy = p.y * z + offY;
+        ctx.strokeStyle = p.c; ctx.globalAlpha = k; ctx.lineWidth = Math.max(1, 1.3 * z * k);
+        ctx.beginPath(); ctx.arc(sx, sy, p.r * z * (1.4 - k), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        continue;
+      }
+      if (p.num) { // número de dano saltando
+        const age = 1 - p.life / p.max, pop = age < 0.15 ? 0.6 + age / 0.15 * 0.8 : 1.4 - Math.min(0.4, (age - 0.15) * 2);
+        const fs = Math.max(14, (p.label ? 7 : p.crit ? 13 : 9) * z * pop);
+        ctx.font = `700 ${Math.round(fs)}px 'Pixelify Sans', system-ui, sans-serif`; ctx.textAlign = 'center';
+        ctx.globalAlpha = Math.min(1, p.life / 12);
+        const sx = p.x * z + offX, sy = p.y * z + offY;
+        ctx.lineWidth = Math.max(2, fs / 5); ctx.strokeStyle = '#120c08'; ctx.strokeText(p.text, sx, sy);
+        ctx.fillStyle = p.label ? p.c : p.crit ? '#ffd23f' : '#ffffff'; ctx.fillText(p.text, sx, sy);
+        if (p.crit) { ctx.font = `700 ${Math.round(fs * 0.45)}px 'Pixelify Sans', system-ui, sans-serif`; ctx.strokeText('CRÍTICO!', sx, sy - fs * 0.85); ctx.fillStyle = '#ff7a3a'; ctx.fillText('CRÍTICO!', sx, sy - fs * 0.85); }
+        ctx.globalAlpha = 1;
+        continue;
+      }
       ctx.globalAlpha = p.smoke ? a * 0.45 : a;
       if (p.text) { ctx.font = `bold ${Math.max(10, 6 * z)}px system-ui`; ctx.fillStyle = p.c; ctx.textAlign = 'center'; ctx.fillText(p.text, p.x * z + offX, p.y * z + offY); }
       else if (p.arrow) { ctx.strokeStyle = '#d8c8a0'; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(p.x * z + offX, p.y * z + offY); ctx.lineTo((p.x - p.vx * 0.5) * z + offX, (p.y - p.vy * 0.5) * z + offY); ctx.stroke(); }

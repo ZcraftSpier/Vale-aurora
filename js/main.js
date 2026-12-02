@@ -77,6 +77,8 @@ class App {
     g.on('season', () => { this.minimapDirty = true; });
     g.on('colonyFell', () => setTimeout(() => this.colonyFell(), 1500));
     g.on('combat', u => this.onCombat(u));
+    g.on('hit', e => this.onHit(e));
+    g.on('kill', e => this.onKill(e));
     if (!this.globeUI) this.globeUI = new GlobeUI(this);
     this.renderer.resize();
     this.ui.closePanel();
@@ -151,16 +153,44 @@ class App {
     const msg = `Combate! ${u.fullName} luta contra ${foe ? foe.fullName : 'um inimigo'}`;
     if (this.mode !== 'local') { this.ui.toast(msg, 'war', { pos: { x: u.x, y: u.y }, unitId: u.id }); return; }
     if (this.speed > 1) this.ui.setSpeed(1);
-    this.focus(u.x, u.y);
+    this.focusAnim = null;
     this.ui.follow = u; this.combatFollow = u; this.combatIdle = 0;
+    this.setCinema(true);
     this.ui.toast(msg, 'war', { pos: { x: u.x, y: u.y }, unitId: u.id });
   }
   updateCombatCam(dt) {
     const u = this.combatFollow;
     if (!u) return;
-    if (this.ui.follow !== u) { this.combatFollow = null; return; }       // o jogador mexeu na câmera
+    if (this.ui.follow !== u) { this.combatFollow = null; this.setCinema(false); return; } // o jogador mexeu na câmera
     if (u.dead || !u.job || u.job.type !== 'fight') this.combatIdle += dt; else this.combatIdle = 0;
-    if (this.combatIdle > 2500) { this.ui.follow = null; this.combatFollow = null; }
+    if (this.combatIdle > 2500) { this.ui.follow = null; this.combatFollow = null; this.setCinema(false); return; }
+    // enquadra o colono e o adversário juntos
+    const r = this.renderer, c = r.cam, g = this.game;
+    const foe = u.job && u.job.type === 'fight' ? g.unitById(u.job.target) : null;
+    let tx = u.x, ty = u.y - 14, span = 60;
+    if (foe && !foe.dead && Math.hypot(foe.x - u.x, foe.y - u.y) < 9 * 32) { tx = (u.x + foe.x) / 2; ty = (u.y + foe.y) / 2 - 14; span = Math.max(60, Math.hypot(foe.x - u.x, foe.y - u.y) + 70); }
+    const W = r.cv.width, H = r.cv.height;
+    let tz = Math.min(W, H * 0.8) / span;
+    tz = Math.max(2.2 * r.dpr, Math.min(3.6 * r.dpr, tz)) * (1 + 0.12 * (this.punch || 0));
+    const k = Math.min(1, dt / 220);
+    c.x += (tx - c.x) * k; c.y += (ty - c.y) * k; c.z += (tz - c.z) * k * 0.6;
+    r.clampCam();
+    this.punch = Math.max(0, (this.punch || 0) - dt / 400);
+    this.minimapDirty = true;
+  }
+  setCinema(on) { document.body.classList.toggle('cinema', !!on); }
+  inView(x, y) { const r = this.renderer, c = r.cam, W = r.cv.width / c.z / 2, H = r.cv.height / c.z / 2; return Math.abs(x - c.x) < W && Math.abs(y - c.y) < H; }
+  onHit(e) {
+    if (!this.combatFollow || this.mode !== 'local' || !this.inView(e.o.x, e.o.y)) return;
+    if (e.crit) { this.hitstop = 95; this.shake = 7; this.punch = 0.6; this.renderer.flash = Math.max(this.renderer.flash, 0.18); }
+    else if (e.blocked) { this.hitstop = 50; this.shake = 3; }
+    else if (!e.evaded && e.dmg > 0) { this.hitstop = 32; this.shake = 2.2; }
+  }
+  onKill(e) {
+    if (!this.combatFollow || this.mode !== 'local' || !e.u.isPerson && e.u.species !== 'dragon' || !this.inView(e.u.x, e.u.y)) return;
+    if (!e.killer) return;
+    this.slowmo = 1100; this.hitstop = 140; this.shake = 9; this.punch = 1;
+    this.game.sfx.play('thud', 1);
   }
   showTile(tile) { this.setMode('globe'); this.globeUI.focusTile(tile); this.ui.openPanel('globe', tile); }
 
@@ -248,7 +278,10 @@ class App {
     if (this.running) {
       const g = this.game;
       if (g.world) {
-        this.acc += dt * this.speed;
+        let simDt = dt * this.speed;
+        if (this.hitstop > 0) { this.hitstop -= dt; simDt = 0; }          // pausa de impacto
+        else if (this.slowmo > 0) { this.slowmo -= dt; simDt *= 0.28; } // câmera lenta
+        this.acc += simDt;
         const stepMs = 1000 / TICKS_PER_SEC;
         let n = 0;
         const maxSteps = this.speed >= 10 ? 14 : 8;
@@ -268,7 +301,7 @@ class App {
           if (f.z) c.z = f.sz + (f.z - f.sz) * e;
           if (f.t >= 1) this.focusAnim = null;
           this.renderer.clampCam();
-        } else if (this.ui.follow && !this.ui.follow.inside) {
+        } else if (this.ui.follow && !this.ui.follow.inside && !this.combatFollow) {
           c.x += (this.ui.follow.x - c.x) * 0.15; c.y += (this.ui.follow.y - 10 - c.y) * 0.15;
           this.minimapDirty = true;
         }
